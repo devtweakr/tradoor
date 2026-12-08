@@ -765,7 +765,8 @@ async fn signed_in(client: &tokio_postgres::Client, owner: &str) -> Result<bool,
     Ok(client.query_one("SELECT EXISTS (SELECT 1 FROM account WHERE owner = $1)", &[&owner]).await?.get(0))
 }
 
-async fn account_only(client: &tokio_postgres::Client, owner: &str) -> ApiResult<()> {
+async fn account_only(client: &tokio_postgres::Client, owner: &str, desktop_mode: bool) -> ApiResult<()> {
+    if desktop_mode { return Ok(()); }
     if signed_in(client, owner).await? { Ok(()) } else { Err(ApiError::forbidden(SIGN_IN_FIRST)) }
 }
 
@@ -846,7 +847,7 @@ pub async fn create(State(state): State<AppState>, headers: HeaderMap, Json(body
     }
     let closed_at = finite(b, "closedAt")?.map(|v| v as i64).or(done.then_some(now));
     let client = state.pool.get().await?;
-    account_only(&client, &owner).await?;
+    account_only(&client, &owner, state.desktop_mode).await?;
     let held: i64 = client.query_one("SELECT count(*) FROM journal_trade WHERE owner = $1", &[&owner]).await?.get(0);
     if held >= MAX_PER_OWNER {
         return Err(ApiError::bad_request(format!("a browser may keep at most {MAX_PER_OWNER} trades")));
@@ -899,7 +900,7 @@ pub async fn sync(State(state): State<AppState>, headers: HeaderMap, Json(body):
         return Err(ApiError::bad_request(format!("at most {MAX_SYNC} trades a call")));
     }
     let client = state.pool.get().await?;
-    account_only(&client, &owner).await?;
+    account_only(&client, &owner, state.desktop_mode).await?;
     let now = now_ms();
     let mut written = 0;
     for t in list {
@@ -952,7 +953,7 @@ pub async fn update(State(state): State<AppState>, headers: HeaderMap, Path(id):
     let owner = owner(&headers)?;
     let b = body.as_object().ok_or_else(|| ApiError::bad_request("body must be a JSON object"))?;
     let client = state.pool.get().await?;
-    account_only(&client, &owner).await?;
+    account_only(&client, &owner, state.desktop_mode).await?;
     let drawing_id: Option<i64> = client
         .query_opt("SELECT drawing_id FROM journal_trade WHERE id = $1 AND owner = $2", &[&id, &owner])
         .await?
@@ -1103,7 +1104,7 @@ async fn replan(client: &tokio_postgres::Client, owner: &str, id: i64, drawing_i
 pub async fn delete_one(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
     let owner = owner(&headers)?;
     let client = state.pool.get().await?;
-    account_only(&client, &owner).await?;
+    account_only(&client, &owner, state.desktop_mode).await?;
     match client.execute("DELETE FROM journal_trade WHERE id = $1 AND owner = $2", &[&id, &owner]).await? {
         0 => Err(ApiError::not_found(format!("trade {id} not found"))),
         _ => Ok(Json(json!({ "id": id }))),
@@ -1137,7 +1138,7 @@ pub async fn save_review(State(state): State<AppState>, headers: HeaderMap, Path
     }
     let now = now_ms();
     let client = state.pool.get().await?;
-    account_only(&client, &owner).await?;
+    account_only(&client, &owner, state.desktop_mode).await?;
     client
         .execute(
             "INSERT INTO journal_review (owner, week, answers, saved_at) VALUES ($1, $2, $3, $4)

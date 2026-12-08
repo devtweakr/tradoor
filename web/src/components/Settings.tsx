@@ -2,6 +2,7 @@ import { setSettingsSection, settingsSection, setSmoothZoom, smoothZoom } from '
 import { createSignal, For, type JSX, lazy, onCleanup, Show } from 'solid-js';
 import { api, type DiscordStatus, errorText, json, type PushStatus, type TelegramStatus } from '../lib/api';
 import { OWNER_PATTERN, ownerId, session, switchOwner } from '../lib/owner';
+import { isDesktopMode } from '../lib/desktop-mode';
 import { ALL_EXCHANGES, ExchangeLogo } from '../lib/exchanges';
 import { Icon, type IconName } from '../lib/icons';
 import { deviceZone, LOCAL_ZONE, offsetLabel, offsetMinutes, TIME_ZONE_KEY, timeZone } from '../lib/timezone';
@@ -12,7 +13,7 @@ import { LayoutsMenu } from './LayoutsMenu';
 import { formatDateTime } from '../lib/timezone';
 import { historySettings, KEEP_MB, storeHistorySettings, type HistorySettings } from '../lib/history-settings';
 import { doc, resetWorkspace, setThemeValue, update } from '../workspace/store';
-import { AccountCard, Brand, clock, localServer } from './Account';
+import { AccountCard, Brand, clock, localServer, desktopServer } from './Account';
 import { forgetRecorded, KEEP_DAYS, recorderSettings, setRecorderSettings } from '../lib/fp-recorder';
 import { usage } from '../lib/fp-store';
 import { symbolOf, venueLabel } from '../lib/markets';
@@ -253,7 +254,9 @@ function AccountSection() {
     <>
       <h2>{tl('Account')}</h2>
       <p class="lead">
-        {localServer()
+        {desktopServer()
+          ? tl('Desktop mode: every browser gets its own account — no sign-in needed. Your drawings, journal, layouts, watchlists, scripts and alerts stay in this browser.')
+          : localServer()
           ? tl('Your drawings, journal, layout, watchlists and alerts are kept on this server, under its one account: every browser signed in to it has the same.')
           : tl('Your drawings, journal, layout, watchlists and alerts are kept on the server. Sign in with Telegram or Discord and they follow you — after clearing this browser\'s history, or on another device, sign in again to have them back.')}
       </p>
@@ -1435,7 +1438,7 @@ const setSection = setSettingsSection;
 /** The trading accounts, loaded with the order system the first time they are opened. */
 const TradingSettings = lazy(() => import('../trade/TradingSettings'));
 /** Trading accounts are for those signed in with Telegram; a local build, with no bot to sign in through, opens them as is. */
-const tradingOpen = () => import.meta.env.DEV || !!session();
+const tradingOpen = () => import.meta.env.DEV || !!session() || isDesktopMode();
 
 /** Where the dialog was dragged to, from its place: kept while the page is open, so it opens there again. */
 const [moved, setMoved] = createSignal({ x: 0, y: 0 });

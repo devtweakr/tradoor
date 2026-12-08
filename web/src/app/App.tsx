@@ -21,6 +21,7 @@ import { Toasts } from '../components/Toasts';
 import { toast } from '../lib/toasts';
 import { session, takeNotice } from '../lib/owner';
 import { readPref, writePref } from '../lib/prefs';
+import { useDesktopMode } from '../lib/desktop-mode';
 import { insertMarket, isSection, visible } from '../lib/watchlist';
 import { referralCard, startReferral } from '../lib/referral';
 import { promo, promoVisible, startPromos } from '../lib/promo';
@@ -583,6 +584,7 @@ export function App() {
     });
   }
   onMount(() => {
+    useDesktopMode(); // Initialize desktop mode (fetches /api/health)
     const chart = targetChart();
     if (chart) focusPanel(chart.id);
     // A link from Telegram opens its chart once the layout is in; new signals are told as they come.

@@ -12,6 +12,7 @@ import type { DrawingPoint } from '../engine/protocol';
 import { api } from '../lib/api';
 import type { Style } from '../lib/drawing-style';
 import { Icon } from '../lib/icons';
+import { isDesktopMode } from '../lib/desktop-mode';
 import { cents, coinsFor, figures, figuresOf, fits, fullEntry, lossPerCoin, marginFor, MAX_LEGS, parseLegs, serializeLegs, type DrawnLeg } from '../journal/legs';
 import { book, FILL_LABEL, journalApi, localInput, money, pnl, rMultiple, rText, stamp, STATUS_LABEL, type LegKind, type Trade, type TradePatch } from '../journal/model';
 import { Readout } from '../journal/Readout';
@@ -110,14 +111,14 @@ export function PositionTicket(props: {
     void api
       .account()
       .then(async (a) => {
-        setSignedIn(!!a.account);
-        if (!a.account) return;
+        setSignedIn(isDesktopMode() || !!a.account);
+        if (!a.account && !isDesktopMode()) return;
         const t = mine(await journalApi.trades());
         setTrade(t);
         setStrategy(t?.strategy ?? '');
         setNotes(t?.notes ?? '');
       })
-      .catch(() => setSignedIn(false));
+      .catch(() => setSignedIn(isDesktopMode()));
   });
   props.register(async () => {
     if (!signedIn()) return;

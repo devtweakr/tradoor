@@ -65,7 +65,7 @@ pub async fn put(State(state): State<AppState>, headers: HeaderMap, Path(id): Pa
     if name.is_empty() || name.len() > 120 {
         return Err(ApiError::bad_request("name must be 1–120 characters"));
     }
-    if id != LIVE && !state.sessions.is_account(&owner) {
+    if id != LIVE && !state.desktop_mode && !state.sessions.is_account(&owner) {
         return Err(ApiError::forbidden("sign in with Telegram to save layouts"));
     }
     let client = state.pool.get().await?;

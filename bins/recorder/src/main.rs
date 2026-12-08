@@ -40,7 +40,7 @@ async fn main() -> anyhow::Result<()> {
     tradoor_limits::init(tradoor_limits::Role::Recorder);
     let args = Args::parse();
     let mut db = Db::connect(&args.database_url).await.context("connecting to Postgres")?;
-    db.migrate().await?;
+    // Migrations run on server startup; recorder assumes schema exists.
     let ingest = Ingest::new(DataDir::new(&args.data_dir), Config { binance_spot_rest: args.binance_spot_rest.clone(), catalog: args.catalog.clone(), ..Config::default() })?;
 
     // Docker stops the container with SIGTERM and kills it ten seconds later, so

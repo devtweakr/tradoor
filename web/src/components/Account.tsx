@@ -5,6 +5,7 @@ import { awaitDiscord, holdSession, startOver } from '../lib/owner';
 import { noteUsername, username } from '../lib/username';
 import { UsernameClaim } from './Username';
 import { deviceZone, formatDateTime, LOCAL_ZONE, offsetMinutes, timeZone } from '../lib/timezone';
+import { isDesktopMode } from '../lib/desktop-mode';
 import { tl, tlf } from '../lib/i18n';
 
 /** Telegram's and Discord's own marks, in their colours, for the cards that connect them. */
@@ -41,6 +42,10 @@ export const clock = () => {
 const [localServer, setLocalServer] = createSignal(false);
 export { localServer };
 
+/** Whether the server is in desktop mode (fork), once the card has asked. */
+const [desktopServer, setDesktopServer] = createSignal(false);
+export { desktopServer };
+
 export function AccountCard(props: { onSignedIn?: () => void }) {
   const [status, setStatus] = createSignal<AccountStatus | null>(null);
   const [error, setError] = createSignal<string | null>(null);
@@ -60,6 +65,7 @@ export function AccountCard(props: { onSignedIn?: () => void }) {
       const next = await api.account();
       setStatus(next);
       setLocalServer(!!next.local);
+      setDesktopServer(!!next.desktop?.enabled);
       setError(null);
       if (next.account) noteUsername(next.account.username ?? null);
       if (!next.account && next.telegram && next.bot && !invite()) void mint();
@@ -91,7 +97,7 @@ export function AccountCard(props: { onSignedIn?: () => void }) {
   const timer = setInterval(() => void ask(), 2_000);
   // A link is good for ten minutes: a fresh one before it lapses.
   const fresh = setInterval(() => {
-    if (!waiting() && !status()?.account) void mint();
+    if (!isDesktopMode() && !waiting() && !status()?.account) void mint();
   }, 8 * 60_000);
   onCleanup(() => {
     clearInterval(timer);

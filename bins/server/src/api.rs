@@ -13,7 +13,7 @@ use tower_http::services::{ServeDir, ServeFile};
 use tower_http::trace::TraceLayer;
 use tradoor_store::DataDir;
 
-use crate::{account, alerts, catalog::Catalog, discord, drawings, econ, favourites, flow, footprint, footprint_history, heatmap, seconds, indices, journal, limits, liquidations, open_interest, relay, notify, push, session, signals, telegram, training, workspaces};
+use crate::{account, alerts, catalog::Catalog, desktop, discord, drawings, econ, favourites, flow, footprint, footprint_history, heatmap, seconds, indices, journal, limits, liquidations, open_interest, relay, notify, push, session, signals, telegram, training, workspaces};
 
 #[derive(Clone)]
 pub struct AppState {
@@ -65,6 +65,8 @@ pub struct AppState {
     pub econ: Arc<econ::Calendar>,
     /// Local mode's account and password; absent on a public server.
     pub local: Option<Arc<crate::local::Local>>,
+    /// Desktop mode (fork): zero-config, per-browser accounts, no password.
+    pub desktop_mode: bool,
 }
 
 /// An error with the status it answers with. The message goes to the client,
@@ -243,6 +245,7 @@ pub fn router(state: AppState, data_dir: PathBuf, web_dir: Option<PathBuf>) -> R
         .route("/training/trades", get(training::history))
         .route("/relay/rest", get(relay::rest).post(relay::rest_post))
         .route("/relay/ws", get(relay::ws))
+        .layer(middleware::from_fn_with_state(state.clone(), desktop::desktop_mode_middleware))
         .layer(middleware::from_fn_with_state(state.clone(), session::middleware))
         .layer(middleware::from_fn_with_state(state.clone(), limits::middleware))
         .layer(CompressionLayer::new())
@@ -311,7 +314,7 @@ async fn health(State(state): State<AppState>) -> impl IntoResponse {
         Err(_) => false,
     };
     let status = if db { StatusCode::OK } else { StatusCode::SERVICE_UNAVAILABLE };
-    (status, Json(json!({ "ok": db, "db": db, "local": state.local.is_some() })))
+    (status, Json(json!({ "ok": db, "db": db, "local": state.local.is_some(), "desktopMode": state.desktop_mode })))
 }
 
 async fn markets(State(state): State<AppState>) -> Response {

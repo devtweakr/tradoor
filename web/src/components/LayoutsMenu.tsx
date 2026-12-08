@@ -18,6 +18,7 @@ import { validate, type WorkspaceDoc } from '../workspace/model';
 import { applyLayout, keepWatchlists, LAYOUTS, watchlists } from '../workspace/presets';
 import { doc, update } from '../workspace/store';
 import { tl, tlf } from '../lib/i18n';
+import { isDesktopMode } from '../lib/desktop-mode';
 
 /** What a layout file or a saved layout brings: all of it but when it was saved — and the watchlists, which stay the reader's. */
 function take(next: WorkspaceDoc): void {
@@ -31,7 +32,7 @@ function take(next: WorkspaceDoc): void {
 const slug = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'layout';
 
 export function LayoutsMenu(props: { onClose?(): void; inSettings?: boolean }) {
-  const signedIn = () => session() !== null;
+  const signedIn = () => session() !== null || isDesktopMode();
   const [saved, { refetch }] = createResource(signedIn, () => api.layouts());
   const done = () => props.onClose?.();
 

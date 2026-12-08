@@ -15,6 +15,7 @@ import { favourites, loadFavourites, toggleFavourite } from '../lib/favourites';
 import { community, communityError, formulaDefinition, formulas, isFormulaKind, isOurs, kindOf, loadCommunity, setEditing } from '../lib/formulas';
 import { Icon } from '../lib/icons';
 import { session } from '../lib/owner';
+import { isDesktopMode } from '../lib/desktop-mode';
 import { readPref, writePref } from '../lib/prefs';
 import { anotherId, CATEGORIES, entries, instanceLabel, savedDefault, searchEntries, startingStyles, startingValues, studyId, type Entry } from '../lib/study-schema';
 import { BUILT_IN, builtIn } from '../lib/formula-sources';
@@ -319,7 +320,7 @@ export function IndicatorPicker(props: { panel: ChartPanelState; onClose(): void
             <Show
               when={tab() === 'community'}
               fallback={
-                <Show when={session()} fallback={<SignIn text="Sign in with Telegram to write Frost Scripts of your own, and to make them public." />}>
+                <Show when={session() || isDesktopMode()} fallback={<SignIn text="Sign in with Telegram to write Frost Scripts of your own, and to make them public." />}>
                   <p>{tl('None yet. Write one with New Frost Script below, or open a copy of a built-in’s or a Community script’s.')}</p>
                 </Show>
               }
@@ -418,7 +419,7 @@ export function IndicatorPicker(props: { panel: ChartPanelState; onClose(): void
                           {tl('The showcase ↗')}
                         </a>
                       </Show>
-                      <Show when={section.title === 'Favourites' && !session() && favourites().length > 0}>
+                      <Show when={section.title === 'Favourites' && !session() && !isDesktopMode() && favourites().length > 0}>
                         <button
                           class="ind-hint"
                           data-tip="Without signing in, your favourites stay in this browser. Sign in with Telegram and they follow you to every device"

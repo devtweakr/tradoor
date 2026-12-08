@@ -616,6 +616,8 @@ export interface AccountStatus {
   discord?: boolean;
   /** Local mode: the server's own account, and whether other devices sign in with its password. */
   local?: { password: boolean } | null;
+  /** Desktop mode: per-browser accounts, no sign-in needed. */
+  desktop?: { enabled: boolean } | null;
   /** The account and how many browsers are signed in to it. */
   account: {
     name: string | null;
@@ -764,10 +766,10 @@ export const api = {
     json<{ messages: MessengerMessage[]; more?: boolean; gone: number[]; online: number; accountsOnly?: boolean }>(before ? `/api/messenger?before=${before}` : `/api/messenger?after=${after}`),
   sendMessage: (text: string) => json<MessengerMessage>('/api/messenger', { method: 'POST', body: { text } }),
   reportMessage: (id: number) => send(`/api/messenger/${id}/report`, { method: 'POST' }),
-  async health(): Promise<{ ok: boolean; db: boolean }> {
+  async health(): Promise<{ ok: boolean; db: boolean; localMode?: boolean; desktopMode?: boolean }> {
     // Asked once: this is the one read whose job is to tell of a bad moment.
-    const { body } = await request<{ ok: boolean; db: boolean }>('/api/health', { once: true });
-    return body ?? { ok: false, db: false };
+    const { body } = await request<{ ok: boolean; db: boolean; localMode?: boolean; desktopMode?: boolean }>('/api/health', { once: true });
+    return body ?? { ok: false, db: false, localMode: false, desktopMode: false };
   },
   /** `fresh`: today read again from Nasdaq, which the server allows once a minute whoever asks. */
   econ: (fresh = false) => json<{ events: EconEvent[]; pending: number }>(fresh ? '/api/econ?fresh=1' : '/api/econ'),

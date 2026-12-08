@@ -40,7 +40,7 @@ const LISTED_ABOUT: i32 = 240;
 
 fn account(state: &AppState, headers: &HeaderMap) -> ApiResult<String> {
     let owner = owner(headers)?;
-    if state.sessions.is_account(&owner) {
+    if state.desktop_mode || state.sessions.is_account(&owner) {
         Ok(owner)
     } else {
         Err(ApiError::forbidden("sign in with Telegram to write Frost Scripts"))

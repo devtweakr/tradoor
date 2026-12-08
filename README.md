@@ -269,7 +269,29 @@ A script can only draw on its chart. It runs in a WebAssembly module that import
 
 ## Run it
 
-Needs Rust 1.95 with `wasm32-unknown-unknown`, `wasm-bindgen-cli` 0.2.128, Deno 2 and Docker (`wasm-opt` optional).
+Needs:
+
+- **Rust 1.95** with `wasm32-unknown-unknown` target
+- **wasm-bindgen-cli 0.2.128** (exact version — crate pin must match)
+- **Deno 2**
+- **Docker** and **docker compose**
+- **jq** (for JSON parsing in build script)
+- **curl** (for health checks)
+- **lsof** (for process management — standard on Linux)
+- **pgrep** / **pkill** (for process management — standard on Linux)
+- **wasm-opt** (optional, from binaryen; shrinks WASM size, CI uses `version_132`)
+
+```sh
+# Arch Linux
+sudo pacman -S rust deno docker docker-compose jq curl lsof procps-ng
+
+# Ubuntu/Debian
+sudo apt install rustc cargo deno docker.io docker-compose jq curl lsof procps
+
+# macOS (Homebrew)
+brew install rust deno docker docker-compose jq
+# lsof, pgrep, curl are built-in
+```
 
 ```sh
 cp .env.example .env          # choose a database password

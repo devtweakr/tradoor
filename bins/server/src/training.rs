@@ -680,7 +680,8 @@ async fn settle(pool: &deadpool_postgres::Pool, symbol: &str, rate: f64, mark: f
 /// What a browser not signed in is told.
 const SIGN_IN_FIRST: &str = "sign in with Telegram to train";
 
-async fn account_only(client: &tokio_postgres::Client, owner: &str) -> ApiResult<()> {
+async fn account_only(client: &tokio_postgres::Client, owner: &str, desktop_mode: bool) -> ApiResult<()> {
+    if desktop_mode { return Ok(()); }
     let ok: bool = client.query_one("SELECT EXISTS (SELECT 1 FROM account WHERE owner = $1)", &[&owner]).await?.get(0);
     if ok { Ok(()) } else { Err(ApiError::forbidden(SIGN_IN_FIRST)) }
 }
@@ -729,7 +730,7 @@ fn quotes_json(live: &Live) -> Value {
 pub async fn state(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
     let owner = owner(&headers)?;
     let client = state.pool.get().await?;
-    account_only(&client, &owner).await?;
+    account_only(&client, &owner, state.desktop_mode).await?;
     ensure(&client, &owner).await?;
     let a = client.query_one("SELECT run, wallet, started_at, leverage FROM training_account WHERE owner = $1", &[&owner]).await?;
     let leverage = a.get::<_, Value>(3).as_object().cloned().unwrap_or_default();
@@ -813,7 +814,7 @@ pub async fn order(State(state): State<AppState>, headers: HeaderMap, Json(body)
     }
 
     let mut client = state.pool.get().await?;
-    account_only(&client, &owner).await?;
+    account_only(&client, &owner, state.desktop_mode).await?;
     ensure(&client, &owner).await?;
     let tx = client.transaction().await?;
     let account = lock(&tx, &owner).await?.ok_or_else(|| ApiError::not_found("no training account"))?;
@@ -864,7 +865,7 @@ pub async fn order(State(state): State<AppState>, headers: HeaderMap, Json(body)
 pub async fn cancel(State(state): State<AppState>, headers: HeaderMap, Path(id): Path<i64>) -> ApiResult<Json<Value>> {
     let owner = owner(&headers)?;
     let client = state.pool.get().await?;
-    account_only(&client, &owner).await?;
+    account_only(&client, &owner, state.desktop_mode).await?;
     if client.execute("DELETE FROM training_order WHERE id = $1 AND owner = $2", &[&id, &owner]).await? == 0 {
         return Err(ApiError::not_found(format!("order {id} not found")));
     }
@@ -881,7 +882,7 @@ pub async fn close(State(state): State<AppState>, headers: HeaderMap, Path(symbo
     let part = body.as_object().map(|b| price_field(b, "qty")).transpose()?.flatten();
     let last = state.training.quote(&symbol).map(|q| q.last).ok_or_else(|| ApiError(StatusCode::SERVICE_UNAVAILABLE, "no live price yet — try again in a moment".into()))?;
     let mut client = state.pool.get().await?;
-    account_only(&client, &owner).await?;
+    account_only(&client, &owner, state.desktop_mode).await?;
     let tx = client.transaction().await?;
     let account = lock(&tx, &owner).await?.ok_or_else(|| ApiError::not_found("no training account"))?;
     let p = position(&tx, &owner, &symbol).await?.ok_or_else(|| ApiError::not_found(format!("no {symbol} position")))?;
@@ -909,7 +910,7 @@ pub async fn reverse(State(state): State<AppState>, headers: HeaderMap, Path(sym
     let symbol = symbol_of(&symbol)?;
     let last = state.training.quote(&symbol).map(|q| q.last).ok_or_else(|| ApiError(StatusCode::SERVICE_UNAVAILABLE, "no live price yet — try again in a moment".into()))?;
     let mut client = state.pool.get().await?;
-    account_only(&client, &owner).await?;
+    account_only(&client, &owner, state.desktop_mode).await?;
     let tx = client.transaction().await?;
     let account = lock(&tx, &owner).await?.ok_or_else(|| ApiError::not_found("no training account"))?;
     // Read here, in the fill's own transaction: a stop or a partial close a
@@ -936,7 +937,7 @@ pub async fn exits(State(state): State<AppState>, headers: HeaderMap, Path(symbo
     let symbol = symbol_of(&symbol)?;
     let b = body.as_object().ok_or_else(|| ApiError::bad_request("body must be a JSON object"))?;
     let mut client = state.pool.get().await?;
-    account_only(&client, &owner).await?;
+    account_only(&client, &owner, state.desktop_mode).await?;
     let tx = client.transaction().await?;
     lock(&tx, &owner).await?.ok_or_else(|| ApiError::not_found("no training account"))?;
     let mut p = position(&tx, &owner, &symbol).await?.ok_or_else(|| ApiError::not_found(format!("no {symbol} position")))?;
@@ -964,7 +965,7 @@ pub async fn leverage(State(state): State<AppState>, headers: HeaderMap, Path(sy
     let symbol = symbol_of(&symbol)?;
     let lev = body.get("leverage").and_then(Value::as_i64).filter(|l| (1..=MAX_LEVERAGE).contains(l)).ok_or_else(|| ApiError::bad_request(format!("leverage is 1 to {MAX_LEVERAGE}")))?;
     let client = state.pool.get().await?;
-    account_only(&client, &owner).await?;
+    account_only(&client, &owner, state.desktop_mode).await?;
     ensure(&client, &owner).await?;
     let busy: bool = client
         .query_one(
@@ -987,7 +988,7 @@ pub async fn leverage(State(state): State<AppState>, headers: HeaderMap, Path(sy
 pub async fn reset(State(state): State<AppState>, headers: HeaderMap) -> ApiResult<Json<Value>> {
     let owner = owner(&headers)?;
     let mut client = state.pool.get().await?;
-    account_only(&client, &owner).await?;
+    account_only(&client, &owner, state.desktop_mode).await?;
     ensure(&client, &owner).await?;
     let tx = client.transaction().await?;
     lock(&tx, &owner).await?;
@@ -1012,7 +1013,7 @@ pub struct RunQuery {
 pub async fn history(State(state): State<AppState>, headers: HeaderMap, Query(q): Query<RunQuery>) -> ApiResult<Json<Value>> {
     let owner = owner(&headers)?;
     let client = state.pool.get().await?;
-    account_only(&client, &owner).await?;
+    account_only(&client, &owner, state.desktop_mode).await?;
     ensure(&client, &owner).await?;
     let current: i32 = client.query_one("SELECT run FROM training_account WHERE owner = $1", &[&owner]).await?.get(0);
     let run = q.run.unwrap_or(current);

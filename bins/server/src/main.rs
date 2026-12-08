@@ -14,6 +14,7 @@ mod announce;
 mod promos;
 mod api;
 mod catalog;
+mod desktop;
 mod discord;
 mod dns;
 mod drives;
@@ -47,16 +48,16 @@ mod funding;
 mod history_import;
 mod presence;
 mod push;
-mod scripts;
-mod username;
 mod relay;
 mod rule_watch;
 mod research;
+mod scripts;
 mod session;
 mod signals;
 mod telegram;
 mod trades;
 mod training;
+mod username;
 mod workspaces;
 
 use std::net::SocketAddr;
@@ -130,6 +131,13 @@ struct Cli {
     /// or more. Without it only the machine the server runs on gets in.
     #[arg(long, env = "TRADOOR_LOCAL_PASSWORD", default_value = "", hide_env_values = true)]
     local_password: String,
+    /// Desktop mode (fork): zero-config portable mode, every browser id is its own account.
+    /// No password, no sign-in; journals, training, layouts work immediately.
+    #[arg(long, env = "TRADOOR_DESKTOP_MODE", action = clap::ArgAction::Set, default_value_t = false, value_parser = clap::builder::BoolishValueParser::new(), num_args = 0..=1, default_missing_value = "true")]
+    desktop_mode: bool,
+    /// In desktop mode, wipe journal and training data on boot.
+    #[arg(long, env = "TRADOOR_DESKTOP_WIPE", action = clap::ArgAction::Set, default_value_t = false, value_parser = clap::builder::BoolishValueParser::new(), num_args = 0..=1, default_missing_value = "true")]
+    desktop_wipe: bool,
 }
 
 #[derive(Subcommand)]
@@ -289,6 +297,24 @@ async fn main() -> anyhow::Result<()> {
             } else {
                 None
             };
+
+            // Desktop mode (fork): zero-config, per-browser accounts, no password
+            let desktop = if cli.desktop_mode {
+                if cli.desktop_wipe {
+                    let client = pool.get().await?;
+                    let _ = client.execute("DELETE FROM journal_leg", &[]).await;
+                    let _ = client.execute("DELETE FROM journal", &[]).await;
+                    let _ = client.execute("DELETE FROM training_order", &[]).await;
+                    let _ = client.execute("DELETE FROM training_position", &[]).await;
+                    let _ = client.execute("DELETE FROM training_trade", &[]).await;
+                    tracing::info!("desktop mode: wiped journal and training data");
+                }
+                tracing::info!("desktop mode: per-browser accounts enabled, no password required");
+                true
+            } else {
+                false
+            };
+
             let telegram = if token.is_empty() { None } else { Some(telegram::Telegram::start(pool.clone(), token, &doh, sessions.clone())?) };
             let discord_keys = [&cli.discord_token, &cli.discord_client_id, &cli.discord_client_secret, &cli.discord_guild_id].map(|k| k.trim().to_string());
             let discord = if discord_keys.iter().any(|k| k.is_empty()) {
@@ -354,6 +380,7 @@ async fn main() -> anyhow::Result<()> {
                 promos,
                 messenger,
                 local,
+                desktop_mode: desktop,
             };
             let app = api::router(state, cli.data_dir.clone(), cli.web_dir.clone());
             let listener = tokio::net::TcpListener::bind(cli.bind).await.with_context(|| format!("binding {}", cli.bind))?;
