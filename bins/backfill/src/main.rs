@@ -70,10 +70,11 @@ async fn main() -> anyhow::Result<()> {
     let config = Config { binance_spot_rest: args.binance_spot_rest.clone(), use_archives: !args.no_archives, native, catalog: args.catalog.clone(), ..Config::default() };
     let ingest = Ingest::new(DataDir::new(&args.data_dir), config)?;
 
+    // A market goes to the recorder once its years are written, not before: the
+    // recorder would otherwise read the same years alongside. One that fails is
+    // reported and the rest go on.
+    let mut failed = Vec::new();
     for market in &markets {
-        if let (true, Some(db)) = (args.track, db.as_ref()) {
-            db.track(market, from).await?;
-        }
         let run = match db.as_ref() {
             Some(db) => Some(db.start_run("backfill", Some(market)).await?),
             None => None,
@@ -84,8 +85,21 @@ async fn main() -> anyhow::Result<()> {
             let stats = result.as_ref().map(|s| serde_json::to_value(s).unwrap_or_default()).unwrap_or_default();
             db.finish_run(id, result.is_ok(), stats, result.as_ref().err().map(ToString::to_string)).await?;
         }
-        let stats = result.with_context(|| format!("backfilling {market}"))?;
-        tracing::info!(%market, elapsed = ?started.elapsed(), ?stats, "backfill finished");
+        match result {
+            Ok(stats) => {
+                if let (true, Some(db)) = (args.track, db.as_ref()) {
+                    db.track(market, from).await?;
+                }
+                tracing::info!(%market, elapsed = ?started.elapsed(), ?stats, "backfill finished");
+            }
+            Err(e) => {
+                tracing::error!(%market, error = %e, "backfill failed, moving on");
+                failed.push(market.to_string());
+            }
+        }
+    }
+    if !failed.is_empty() {
+        anyhow::bail!("{} of {} markets failed: {}", failed.len(), markets.len(), failed.join(" "));
     }
     Ok(())
 }
