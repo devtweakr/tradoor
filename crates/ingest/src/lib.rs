@@ -443,6 +443,26 @@ impl Ingest {
     /// Bring one market's files up to date: every closed minute since `from`,
     /// rolled up into hours and days, and the manifest rebuilt. Idempotent — a
     /// period already on disk costs a `stat`, not a request.
+    /// Every stored file of `market` written again as files are written now:
+    /// without the quote volume and trade counts the page never reads. Bars are
+    /// unchanged. Returns the bytes before and after.
+    pub async fn rewrite_lean(&self, market: &MarketRef, db: Option<&mut Db>) -> Result<(u64, u64), IngestError> {
+        let size = |m: &tradoor_codec::manifest::Manifest| m.bases.values().flatten().map(|p| p.bytes).sum::<u64>();
+        let before = size(&self.data.write_manifest(market)?);
+        for base in tradoor_store::BASES {
+            for period in self.data.periods(market, base)? {
+                if let Some(ticks) = self.data.read(market, base, period)? {
+                    self.data.write(market, base, period, &ticks)?;
+                }
+            }
+        }
+        let manifest = self.data.write_manifest(market)?;
+        if let Some(db) = db {
+            db.sync_partitions(market, &manifest).await?;
+        }
+        Ok((before, size(&manifest)))
+    }
+
     pub async fn sync_market(&self, market: &MarketRef, from: i64, now: i64, mut db: Option<&mut Db>) -> Result<SyncStats, IngestError> {
         let mut stats = SyncStats::default();
         let today = Interval::D1.align(now);

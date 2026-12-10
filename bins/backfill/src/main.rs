@@ -20,8 +20,8 @@ struct Args {
     #[arg(required = true)]
     markets: Vec<String>,
     /// First UTC day to keep, YYYY-MM-DD.
-    #[arg(long)]
-    from: String,
+    #[arg(long, required_unless_present = "lean")]
+    from: Option<String>,
     #[arg(long, env = "TRADOOR_DATA_DIR", default_value = "./data")]
     data_dir: PathBuf,
     /// Index partitions and log runs in Postgres. Without it only files are written.
@@ -43,6 +43,10 @@ struct Args {
     /// venue:SYMBOL=NAME (okx-perp:XAUTUSDT=XAUT-USDT-SWAP). Repeatable.
     #[arg(long)]
     native: Vec<String>,
+    /// Write the markets' stored files again in today's smaller form, and
+    /// nothing else: no exchange is asked.
+    #[arg(long)]
+    lean: bool,
 }
 
 #[tokio::main]
@@ -51,7 +55,10 @@ async fn main() -> anyhow::Result<()> {
     // This process's share of every exchange's allowance: see tradoor_limits.
     tradoor_limits::init(tradoor_limits::Role::Backfill);
     let args = Args::parse();
-    let from = tradoor_core::time::parse_iso(&args.from).context("--from must be YYYY-MM-DD")?;
+    let from = match &args.from {
+        Some(from) => tradoor_core::time::parse_iso(from).context("--from must be YYYY-MM-DD")?,
+        None => 0,
+    };
     let markets = args
         .markets
         .iter()
@@ -69,6 +76,14 @@ async fn main() -> anyhow::Result<()> {
     let native = args.native.iter().map(|n| n.split_once('=').map(|(m, name)| (m.to_string(), name.to_string())).with_context(|| format!("--native {n}: expected venue:SYMBOL=NAME"))).collect::<anyhow::Result<_>>()?;
     let config = Config { binance_spot_rest: args.binance_spot_rest.clone(), use_archives: !args.no_archives, native, catalog: args.catalog.clone(), ..Config::default() };
     let ingest = Ingest::new(DataDir::new(&args.data_dir), config)?;
+
+    if args.lean {
+        for market in &markets {
+            let (before, after) = ingest.rewrite_lean(market, db.as_mut()).await.with_context(|| format!("rewriting {market}"))?;
+            tracing::info!(%market, before, after, "rewritten lean");
+        }
+        return Ok(());
+    }
 
     // A market goes to the recorder once its years are written, not before: the
     // recorder would otherwise read the same years alongside. One that fails is
