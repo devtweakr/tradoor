@@ -35,6 +35,10 @@ struct Args {
     no_archives: bool,
     #[arg(long, env = "BINANCE_SPOT_REST", default_value = binance::SPOT_REST)]
     binance_spot_rest: String,
+    /// tradoor's market list, where exchanges' own names for markets are read
+    /// (Deribit's BTC-PERPETUAL): the server's /api/catalog.
+    #[arg(long, env = "TRADOOR_CATALOG_URL")]
+    catalog: Option<String>,
     /// An exchange's own name for a market it names otherwise than usual, as
     /// venue:SYMBOL=NAME (okx-perp:XAUTUSDT=XAUT-USDT-SWAP). Repeatable.
     #[arg(long)]
@@ -63,7 +67,7 @@ async fn main() -> anyhow::Result<()> {
         None => None,
     };
     let native = args.native.iter().map(|n| n.split_once('=').map(|(m, name)| (m.to_string(), name.to_string())).with_context(|| format!("--native {n}: expected venue:SYMBOL=NAME"))).collect::<anyhow::Result<_>>()?;
-    let config = Config { binance_spot_rest: args.binance_spot_rest.clone(), use_archives: !args.no_archives, native, ..Config::default() };
+    let config = Config { binance_spot_rest: args.binance_spot_rest.clone(), use_archives: !args.no_archives, native, catalog: args.catalog.clone(), ..Config::default() };
     let ingest = Ingest::new(DataDir::new(&args.data_dir), config)?;
 
     for market in &markets {

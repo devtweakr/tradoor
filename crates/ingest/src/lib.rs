@@ -53,6 +53,9 @@ pub struct Config {
     /// The exchange's own names for markets it names otherwise than
     /// `source::native_name` guesses, by tradoor's (`okx-perp:XAUTUSDT`).
     pub native: HashMap<String, String>,
+    /// tradoor's market list (`/api/catalog`), where each exchange's own name
+    /// for a market is read: Deribit's `BTC-PERPETUAL`, Lighter's market number.
+    pub catalog: Option<String>,
     pub use_archives: bool,
     /// Pause between REST calls, to stay well inside public rate limits.
     pub pace: Duration,
@@ -63,6 +66,7 @@ impl Default for Config {
         Self {
             binance_spot_rest: binance::SPOT_REST.to_string(),
             native: HashMap::new(),
+            catalog: None,
             use_archives: true,
             pace: Duration::from_millis(120),
         }
@@ -85,11 +89,25 @@ pub struct Ingest {
     /// Periods that failed, by "market period": failures so far and when to try
     /// again, so a broken file is not downloaded on every pass.
     retry: Mutex<HashMap<String, (u32, i64)>>,
+    /// Each exchange's own names, by market, as the catalog had them: read once.
+    natives: tokio::sync::OnceCell<HashMap<String, String>>,
 }
 
 /// How long a period that failed `n` times waits: 20 minutes, doubling, a day at most.
 fn retry_delay(n: u32) -> i64 {
     ((10 * MINUTE) << n.min(8)).min(DAY)
+}
+
+/// `{columns: [.., "native", ..], markets: {venue: [[symbol, ..]]}}`: the
+/// markets whose exchange name is not tradoor's, by `venue:SYMBOL`.
+fn catalog_natives(body: &str) -> HashMap<String, String> {
+    let Ok(v) = serde_json::from_str::<serde_json::Value>(body) else { return HashMap::new() };
+    let Some(at) = v["columns"].as_array().and_then(|c| c.iter().position(|c| c == "native")) else { return HashMap::new() };
+    let Some(venues) = v["markets"].as_object() else { return HashMap::new() };
+    venues
+        .iter()
+        .flat_map(|(venue, rows)| rows.as_array().into_iter().flatten().filter_map(move |r| Some((format!("{venue}:{}", r[0].as_str()?), r.get(at)?.as_str()?.to_string()))))
+        .collect()
 }
 
 fn day_periods(from: i64, to: i64) -> impl Iterator<Item = Period> {
@@ -157,7 +175,7 @@ impl Ingest {
             .timeout(Duration::from_secs(90))
             .build()
             .map_err(|e| IngestError::Http(e.to_string()))?;
-        Ok(Self { http, data, config, retry: Mutex::new(HashMap::new()) })
+        Ok(Self { http, data, config, retry: Mutex::new(HashMap::new()), natives: tokio::sync::OnceCell::new() })
     }
 
     /// Failures so far of a period still waiting for its next try.
@@ -275,9 +293,30 @@ impl Ingest {
         Ok(Some(ticks))
     }
 
-    /// The exchange's own name for `market`.
-    fn native(&self, market: &MarketRef) -> String {
-        self.config.native.get(&market.to_string()).cloned().unwrap_or_else(|| native_name(market.venue, &market.symbol))
+    /// The exchange's own name for `market`: given by hand, else the catalog's,
+    /// else as `source::native_name` makes it.
+    async fn native(&self, market: &MarketRef) -> String {
+        let key = market.to_string();
+        if let Some(name) = self.config.native.get(&key) {
+            return name.clone();
+        }
+        let natives = self.natives.get_or_init(|| self.read_catalog()).await;
+        natives.get(&key).cloned().unwrap_or_else(|| native_name(market.venue, &market.symbol))
+    }
+
+    /// The catalog's native names, by market; none where it cannot be read.
+    async fn read_catalog(&self) -> HashMap<String, String> {
+        let Some(url) = &self.config.catalog else { return HashMap::new() };
+        let body = match self.http.get(url).send().await.and_then(reqwest::Response::error_for_status) {
+            Ok(resp) => resp.text().await.unwrap_or_default(),
+            Err(e) => {
+                tracing::warn!(url, error = %e, "catalog unreadable: exchange names guessed");
+                return HashMap::new();
+            }
+        };
+        let natives = catalog_natives(&body);
+        tracing::info!(url, names = natives.len(), "exchange names from the catalog");
+        natives
     }
 
     /// Klines for `[from, to)`, a page-wide window a request, read the one way
@@ -287,7 +326,7 @@ impl Ingest {
         let Some(source) = kline_source(market.venue) else {
             return Err(IngestError::Http(format!("{} has no candle source on the server", market.venue.id())));
         };
-        let native = self.native(market);
+        let native = self.native(market).await;
         let mut parts = Vec::new();
         let mut cursor = from;
         while cursor < to {
@@ -322,17 +361,20 @@ impl Ingest {
     /// The first day the exchange has any bar for, at or after `from`. Asking
     /// for years before a listing would otherwise cost a request per empty day.
     async fn first_day(&self, market: &MarketRef, from: i64, to: i64, stats: &mut SyncStats) -> Result<Option<i64>, IngestError> {
-        // An exchange with no day bars (BingX spot) is read from `from` by minutes.
-        let serves_days = kline_source(market.venue).is_some_and(|s| (s.request)(market, &self.native(market), Interval::D1, from, from, s.page).is_some());
-        if !serves_days {
+        // Found by the longest bars the exchange serves: days, or where its days
+        // are not UTC's (Deribit, HTX, Bithumb) four hours or hours. An exchange
+        // with none of them (BingX spot) is read from `from` by minutes.
+        let native = self.native(market).await;
+        let serves = |interval: Interval| kline_source(market.venue).is_some_and(|s| (s.request)(market, &native, interval, from, from, s.page).is_some());
+        let Some(probe) = [Interval::D1, Interval::H4, Interval::H1].into_iter().find(|&i| serves(i)) else {
             return Ok(Some(from));
-        }
-        let window = 900 * DAY;
+        };
+        let window = 900 * probe.ms().expect("fixed");
         let mut cursor = from;
         while cursor < to {
             let end = (cursor + window).min(to);
-            if let Some(days) = self.rest(market, Interval::D1, cursor, end, stats).await? {
-                return Ok(days.open_time.first().copied());
+            if let Some(bars) = self.rest(market, probe, cursor, end, stats).await? {
+                return Ok(bars.open_time.first().map(|&t| Interval::D1.align(t).max(from)));
             }
             cursor = end;
         }
@@ -487,7 +529,8 @@ impl Ingest {
             return Ok(());
         }
         // A length the exchange does not serve (BingX spot's days) is only rolled up.
-        let serves = kline_source(market.venue).is_some_and(|s| (s.request)(market, &self.native(market), base, from, from, s.page).is_some());
+        let native = self.native(market).await;
+        let serves = kline_source(market.venue).is_some_and(|s| (s.request)(market, &native, base, from, from, s.page).is_some());
         if !serves {
             return Ok(());
         }
@@ -695,5 +738,18 @@ mod tests {
     fn day_periods_cover_the_range() {
         let days: Vec<Period> = day_periods(0, 3 * DAY).collect();
         assert_eq!(days, vec![Period::Day(1970, 1, 1), Period::Day(1970, 1, 2), Period::Day(1970, 1, 3)]);
+    }
+}
+
+#[cfg(test)]
+mod catalog_tests {
+    use super::catalog_natives;
+
+    #[test]
+    fn native_names_come_from_the_catalog_column() {
+        let body = r#"{"columns":["symbol","base","quote","priceDecimals","quoteVolume24h","lastPrice","changePct","native"],"markets":{"deribit-perp":[["BTCUSD","BTC","USD",1,1.0,1.0,0.0,"BTC-PERPETUAL"]],"binance-perp":[["BTCUSDT","BTC","USDT",1,1.0,1.0,0.0]]}}"#;
+        let n = catalog_natives(body);
+        assert_eq!(n.get("deribit-perp:BTCUSD").map(String::as_str), Some("BTC-PERPETUAL"));
+        assert!(!n.contains_key("binance-perp:BTCUSDT"), "a row without a native is named as tradoor names it");
     }
 }

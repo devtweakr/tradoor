@@ -183,3 +183,35 @@ mod tests {
         assert_eq!((p[0].native.as_deref(), p[0].price_decimals, p[0].quote_volume_24h, p[0].change_pct), (Some("BTC-USDT"), Some(1), Some(661726768.13), Some(1.0)));
     }
 }
+
+
+// ---------------------------------------------------------------- candles
+
+/// Bars one candle request returns at most.
+pub const MAX_CANDLES: u32 = 2000;
+
+/// A perpetual's bars (`BTC-USDT`) opening in `[from, to]`. Its days open at
+/// midnight in Beijing, off tradoor's UTC days: those are rolled up instead.
+pub fn klines_url(contract: &str, interval: tradoor_core::Interval, from: i64, to: i64) -> Option<String> {
+    use tradoor_core::Interval as I;
+    let period = match interval {
+        I::M1 => "1min",
+        I::M5 => "5min",
+        I::M15 => "15min",
+        I::M30 => "30min",
+        I::H1 => "60min",
+        I::H4 => "4hour",
+        _ => return None,
+    };
+    Some(format!("https://api.hbdm.com/linear-swap-ex/market/history/kline?contract_code={contract}&period={period}&from={}&to={}", from.div_euclid(1000), to.div_euclid(1000)))
+}
+
+/// `{status, data: [{id s, open, close, high, low, amount (coins), vol (contracts)}]}`.
+pub fn parse_klines(body: &str) -> Result<Vec<crate::OwnedKline>, VenueError> {
+    use crate::kline::{bar, coins, int, read_rows, refused};
+    let v: Value = serde_json::from_str(body)?;
+    if v["status"].as_str() != Some("ok") {
+        return Err(refused(v["err-msg"].as_str().unwrap_or("HTX refused the candle request")));
+    }
+    read_rows(v["data"].as_array(), "htx candles", |k| bar(int(&k["id"])? * 1000, &k["open"], &k["high"], &k["low"], &k["close"], coins(&k["amount"])))
+}

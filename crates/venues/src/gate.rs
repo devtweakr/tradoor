@@ -226,3 +226,42 @@ mod tests {
         assert_eq!((p[0].base.as_str(), p[0].quote.as_str(), p[0].price_decimals, p[0].quote_volume_24h), ("BTC", "USDT", Some(1), Some(7785996417.0)));
     }
 }
+
+
+// ---------------------------------------------------------------- candles
+
+/// Bars one candle request returns at most: two thousand on perpetuals, a thousand on spot.
+pub fn max_candles(venue: Venue) -> u32 {
+    if venue == Venue::GatePerp { 2000 } else { 1000 }
+}
+/// Bars of each length Gate still serves: its last ten thousand.
+pub const KEPT: u32 = 10_000;
+
+/// The bars of `name` (`BTC_USDT`) opening in `[from, to]`.
+pub fn klines_url(venue: Venue, name: &str, interval: tradoor_core::Interval, from: i64, to: i64) -> Option<String> {
+    use tradoor_core::Interval as I;
+    if !matches!(interval, I::M1 | I::M5 | I::M15 | I::M30 | I::H1 | I::H4 | I::D1) {
+        return None;
+    }
+    let (from, to, i) = (from.div_euclid(1000), to.div_euclid(1000), interval.as_str());
+    Some(if venue == Venue::GatePerp {
+        format!("https://api.gateio.ws/api/v4/futures/usdt/candlesticks?contract={name}&interval={i}&from={from}&to={to}")
+    } else {
+        format!("https://api.gateio.ws/api/v4/spot/candlesticks?currency_pair={name}&interval={i}&from={from}&to={to}")
+    })
+}
+
+/// Perpetuals `[{t s, o, h, l, c, v (contracts), sum (turnover)}]`, whose coins
+/// are the turnover over the close; spot `[[t s, turnover, close, high, low, open, coins, closed]]`.
+pub fn parse_klines(venue: Venue, body: &str) -> Result<Vec<crate::OwnedKline>, VenueError> {
+    use crate::kline::{bar, coins, coins_of, int, read_rows, refused};
+    let v: Value = serde_json::from_str(body)?;
+    if !v.is_array() {
+        return Err(refused(v["message"].as_str().unwrap_or("Gate refused the candle request")));
+    }
+    if venue == Venue::GatePerp {
+        read_rows(v.as_array(), "gate futures candles", |k| bar(int(&k["t"])? * 1000, &k["o"], &k["h"], &k["l"], &k["c"], coins_of(&k["sum"], &k["c"])))
+    } else {
+        read_rows(v.as_array(), "gate candles", |k| bar(int(&k[0])? * 1000, &k[5], &k[3], &k[4], &k[2], coins(&k[6])))
+    }
+}
