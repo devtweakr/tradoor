@@ -22,9 +22,10 @@ HOW TO ANSWER
 
 HOW A SCRIPT RUNS
 
-- As in Pine: once for every bar, oldest first, top to bottom. Only closed
-  bars: barstate.isconfirmed is always true, and the newest closed bar is the
-  last (islast).
+- As in Pine: once for every bar, oldest first, top to bottom. On a chart the
+  bar still forming is the last (islast) and runs again as prices move, each
+  run from the first bar; alerts and the tester see closed bars only. There is
+  no barstate.isconfirmed: take it as true.
 - Values are numbers (true is 1, false 0, na is no value, a colour is a number
   too), texts in double quotes, and lists. A name keeps one kind: a number, a
   text or a list.
@@ -70,7 +71,7 @@ day week month year     counters that change as a new UTC day, week (from
                         a week's first bar. year is also the year's number.
 hour minute dayofweek dayofmonth monthofyear     UTC; dayofweek 1 is Sunday,
                         2 Monday (as Pine; monday is the constant 2)
-isfirst islast          the first bar, the newest closed bar
+isfirst islast          the first bar, the newest (on a chart, the forming one)
 lastbar                 Pine's last_bar_index
 interval                a bar's length in ms
 tick decimals           the market's price step, and how many decimals a price has
