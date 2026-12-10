@@ -141,8 +141,12 @@ fn poloniex_request(market: &MarketRef, native: &str, interval: Interval, from: 
     poloniex::klines_url(market.venue, native, interval, from, to).map(Request::Get)
 }
 
-fn htx_request(_: &MarketRef, native: &str, interval: Interval, from: i64, to: i64, _: u32) -> Option<Request> {
-    htx::klines_url(native, interval, from, to).map(Request::Get)
+fn htx_request(market: &MarketRef, native: &str, interval: Interval, from: i64, to: i64, _: u32) -> Option<Request> {
+    match market.venue {
+        Venue::HtxSpot => htx::spot_klines_url(native, interval),
+        _ => htx::klines_url(native, interval, from, to),
+    }
+    .map(Request::Get)
 }
 
 fn lighter_request(_: &MarketRef, native: &str, interval: Interval, from: i64, to: i64, _: u32) -> Option<Request> {
@@ -185,8 +189,10 @@ pub fn kline_source(venue: Venue) -> Option<KlineSource> {
         // A month of minutes; hours and days go back further.
         Venue::MexcPerp => KlineSource { page: mexc::MAX_CANDLES, keeps: Some(Keeps::Bars(mexc::KEPT_MINUTES)), request: mexc_request, parse: |_, b| mexc::parse_klines(b) },
         Venue::PoloniexSpot | Venue::PoloniexPerp => KlineSource { page: poloniex::MAX_CANDLES, keeps: None, request: poloniex_request, parse: poloniex::parse_klines },
-        // Not HTX spot: it serves its latest 2,000 bars, a day and a half of minutes.
         Venue::HtxPerp => KlineSource { page: htx::MAX_CANDLES, keeps: None, request: htx_request, parse: |_, b| htx::parse_klines(b) },
+        // Its latest 2,000 bars, a day and a half of minutes: enough for the
+        // recorder to write each day as it closes, recorded forward.
+        Venue::HtxSpot => KlineSource { page: htx::MAX_CANDLES, keeps: Some(Keeps::Bars(htx::MAX_CANDLES)), request: htx_request, parse: |_, b| htx::parse_klines(b) },
         Venue::LighterPerp => KlineSource { page: lighter::MAX_CANDLES, keeps: None, request: lighter_request, parse: |_, b| lighter::parse_klines(b) },
         Venue::NadoPerp => KlineSource { page: nado::MAX_CANDLES, keeps: None, request: nado_request, parse: |_, b| nado::parse_klines(b) },
         // Its last 10,000 bars of each length: a week of minutes, recorded forward.

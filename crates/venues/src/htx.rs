@@ -206,7 +206,23 @@ pub fn klines_url(contract: &str, interval: tradoor_core::Interval, from: i64, t
     Some(format!("https://api.hbdm.com/linear-swap-ex/market/history/kline?contract_code={contract}&period={period}&from={}&to={}", from.div_euclid(1000), to.div_euclid(1000)))
 }
 
-/// `{status, data: [{id s, open, close, high, low, amount (coins), vol (contracts)}]}`.
+/// A spot market's (`btcusdt`) latest 2,000 bars: HTX spot serves no older
+/// ones and takes no window, so every page is its latest.
+pub fn spot_klines_url(symbol: &str, interval: tradoor_core::Interval) -> Option<String> {
+    use tradoor_core::Interval as I;
+    let period = match interval {
+        I::M1 => "1min",
+        I::M5 => "5min",
+        I::M15 => "15min",
+        I::M30 => "30min",
+        I::H1 => "60min",
+        I::H4 => "4hour",
+        _ => return None,
+    };
+    Some(format!("https://api.huobi.pro/market/history/kline?symbol={symbol}&period={period}&size={MAX_CANDLES}"))
+}
+
+/// `{status, data: [{id s, open, close, high, low, amount (coins), vol}]}`, spot and perpetuals alike.
 pub fn parse_klines(body: &str) -> Result<Vec<crate::OwnedKline>, VenueError> {
     use crate::kline::{bar, coins, int, read_rows, refused};
     let v: Value = serde_json::from_str(body)?;
