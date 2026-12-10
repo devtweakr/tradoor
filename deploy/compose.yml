@@ -37,7 +37,7 @@ x-app: &app
     # Footprint history read from Binance's archive, market@first-day: about half
     # a gigabyte downloaded a month of it, a file at a time, and some 2 MB a month
     # kept. Set it empty in .env to read none.
-    TRADOOR_FOOTPRINT_HISTORY: ${TRADOOR_FOOTPRINT_HISTORY-binance-perp:BTCUSDT@2026-01-01}
+    TRADOOR_FOOTPRINT_HISTORY: ${TRADOOR_FOOTPRINT_HISTORY-binance-perp:BTCUSDT@2026-01-01,binance-perp:XAUUSDT@2025-12-11}
   volumes:
     - data:/data
 
