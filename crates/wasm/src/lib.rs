@@ -235,6 +235,11 @@ impl ChartEngine {
         self.chart.set_price_decimals(usize::try_from(decimals).ok());
     }
 
+    /// Prices counted in billions, written `1.75T` and `761.80B`: the market-cap indices.
+    pub fn set_price_billions(&mut self, billions: bool) {
+        self.chart.set_price_billions(billions);
+    }
+
     pub fn set_pane_weights(&mut self, raw: &str) {
         self.chart.set_pane_weights(raw);
     }

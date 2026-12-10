@@ -2,7 +2,7 @@
 
 use tradoor_core::num::Within;
 use tradoor_core::format::fixed;
-use tradoor_core::format::{format_compact, format_price};
+use tradoor_core::format::{format_billions, format_compact, format_price};
 use tradoor_core::studies::Group;
 use tradoor_core::ChartTimeframe;
 
@@ -788,6 +788,8 @@ pub struct Placed<'a> {
     pub scale: PriceScale,
     /// The instrument's price decimals: one tick is `10^-precision`.
     pub precision: usize,
+    /// Prices counted in billions: labelled `1.75T`, `761.80B`.
+    pub billions: bool,
     /// The last close, for a position's open P&L.
     pub last: Option<f64>,
     /// The plot of the pane it stands in.
@@ -1478,7 +1480,7 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
     let text_color = style.text_color.unwrap_or(color);
     let fill = if style.fill_on.unwrap_or(true) { Some(style.fill.unwrap_or(base.with_alpha(26))) } else { None };
     let prices: Vec<f64> = d.shape.points.iter().map(|p| p.price).collect();
-    let digits = Some(d.precision);
+    let fp = |v: f64| if d.billions { format_billions(v, 0.0) } else { format_price(v, Some(d.precision)) };
     let label = |frame: &mut Frame, x: f32, y: f32, text: String, align: Align, baseline: Baseline| {
         frame.text(x, y, text, text_color, align, baseline, font, style.text_bg, Some(plot));
     };
@@ -1530,7 +1532,7 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
                 }
                 _ => {
                     frame.triangle((x - 5.0, y - 9.0), (x + 5.0, y - 9.0), (x, y - 2.0), color);
-                    frame.text(x, y - 9.0, format_price(prices[0], digits), color.contrast_text(), Align::Center, Baseline::Bottom, font, Some(color), Some(plot));
+                    frame.text(x, y - 9.0, fp(prices[0]), color.contrast_text(), Align::Center, Baseline::Bottom, font, Some(color), Some(plot));
                 }
             }
             if let (Some(text), false) = (&d.shape.label, kind == DrawingKind::PriceLabel) {
@@ -1548,9 +1550,9 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
             if style.label_right && kind == DrawingKind::Horizontal {
                 // Name and price as one, at the right end, by the price axis.
                 let text = match (&d.shape.label, style.price_labels) {
-                    (Some(t), true) if !t.is_empty() => format!("{t}  {}", format_price(prices[0], digits)),
+                    (Some(t), true) if !t.is_empty() => format!("{t}  {}", fp(prices[0])),
                     (Some(t), false) => t.clone(),
-                    (_, true) => format_price(prices[0], digits),
+                    (_, true) => fp(prices[0]),
                     _ => String::new(),
                 };
                 if !text.is_empty() {
@@ -1561,7 +1563,7 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
                     label(frame, plot.x + 6.0, a.1 - 3.0, text.clone(), Align::Left, Baseline::Bottom);
                 }
                 if style.price_labels {
-                    frame.text(plot.right() - 4.0, a.1 - 2.0, format_price(prices[0], digits), text_color, Align::Right, Baseline::Bottom, font, None, Some(plot));
+                    frame.text(plot.right() - 4.0, a.1 - 2.0, fp(prices[0]), text_color, Align::Right, Baseline::Bottom, font, None, Some(plot));
                 }
             }
         }
@@ -1571,7 +1573,7 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
                 label(frame, a.0 + 6.0, a.1 - 3.0, text.clone(), Align::Left, Baseline::Bottom);
             }
             if style.price_labels {
-                frame.text(a.0 + 6.0, a.1 + 2.0, format_price(prices[0], digits), text_color, Align::Left, Baseline::Top, font, None, Some(plot));
+                frame.text(a.0 + 6.0, a.1 + 2.0, fp(prices[0]), text_color, Align::Left, Baseline::Top, font, None, Some(plot));
             }
         }
         (DrawingKind::Circle, _, _) => {
@@ -1657,7 +1659,7 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
                     }
                 }
                 if fib.prices {
-                    let p = format_price(*price, digits);
+                    let p = fp(*price);
                     if text.is_empty() {
                         text = p;
                     } else {
@@ -1730,9 +1732,9 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
             let ticks = ((to - from) / 10f64.powi(-(d.precision as i32))).round();
             let bar_text = format!("{bars} bar{}", if bars == 1 { "" } else { "s" });
             let text = match (time, price) {
-                (false, _) => format!("{sign}{} ({sign}{}%) {sign}{}", format_price(to - from, digits), fixed(pct(from, to), 2), fixed(ticks, 0)),
+                (false, _) => format!("{sign}{} ({sign}{}%) {sign}{}", fp(to - from), fixed(pct(from, to), 2), fixed(ticks, 0)),
                 (_, false) => bar_text,
-                _ => format!("{sign}{} ({sign}{}%) {sign}{}, {bar_text}", format_price(to - from, digits), fixed(pct(from, to), 2), fixed(ticks, 0)),
+                _ => format!("{sign}{} ({sign}{}%) {sign}{}, {bar_text}", fp(to - from), fixed(pct(from, to), 2), fixed(ticks, 0)),
             };
             let y = if up { a.1.min(b.1) - 6.0 } else { a.1.max(b.1) + 6.0 };
             frame.text(mid_x, y, text, tone.contrast_text(), Align::Center, if up { Baseline::Bottom } else { Baseline::Top }, font, Some(tone), Some(plot));
@@ -1777,7 +1779,7 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
             stroke(frame, a, b, width.min(1.5), color, dash);
             frame.circle(a.0, a.1, 2.5, color);
             if kind == DrawingKind::PriceNote {
-                frame.text(b.0, b.1, format_price(prices[0], digits), color.contrast_text(), Align::Center, Baseline::Middle, font, Some(color), Some(plot));
+                frame.text(b.0, b.1, fp(prices[0]), color.contrast_text(), Align::Center, Baseline::Middle, font, Some(color), Some(plot));
             } else if let Some(text) = &d.shape.label {
                 // A line of the note each, stacked down from where the box was put.
                 let size = style.text_size.unwrap_or(font);
@@ -1912,7 +1914,7 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
             if style.price_labels {
                 for (i, pt) in [a, b].iter().enumerate() {
                     let above = pt.1 <= [a, b][1 - i].1;
-                    frame.text(pt.0, pt.1 + if above { -6.0 } else { 6.0 }, format_price(prices[i], digits), color.contrast_text(), Align::Center, if above { Baseline::Bottom } else { Baseline::Top }, font, Some(color), Some(plot));
+                    frame.text(pt.0, pt.1 + if above { -6.0 } else { 6.0 }, fp(prices[i]), color.contrast_text(), Align::Center, if above { Baseline::Bottom } else { Baseline::Top }, font, Some(color), Some(plot));
                 }
             }
             if let Some(text) = &d.shape.label {
@@ -1922,7 +1924,7 @@ pub fn paint(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme) {
                 let (from, to) = (prices[0], prices[1]);
                 let sign = if to >= from { "+" } else { "" };
                 let bars = d.bars.abs();
-                let text = format!("{sign}{} ({sign}{}%), {bars} bar{}", format_price(to - from, digits), fixed(pct(from, to), 2), if bars == 1 { "" } else { "s" });
+                let text = format!("{sign}{} ({sign}{}%), {bars} bar{}", fp(to - from), fixed(pct(from, to), 2), if bars == 1 { "" } else { "s" });
                 let right = if b.0 >= a.0 { b } else { a };
                 frame.text(right.0 + 8.0, right.1, text, text_color, Align::Left, Baseline::Middle, font, Some(theme.background.with_alpha(210)), Some(plot));
             }
@@ -2028,7 +2030,7 @@ fn paint_position(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme, 
     let lot = style.lot.unwrap_or(1.0);
     let qty = position_coins(style, entry, stop) / lot;
     let rr = if risk_per > 0.0 { reward_per / risk_per } else { 0.0 };
-    let digits = Some(d.precision);
+    let fp = |v: f64| if d.billions { format_billions(v, 0.0) } else { format_price(v, Some(d.precision)) };
     let cx = left + w / 2.0;
     let text = style.text_color;
     let tag = |frame: &mut Frame, y: f32, s: String, bg: Color, baseline: Baseline| {
@@ -2038,9 +2040,9 @@ fn paint_position(frame: &mut Frame, d: &Placed<'_>, plot: Rect, theme: &Theme, 
         let move_pct = pct(entry, price).abs();
         let ticks = ((price - entry).abs() / tick).round();
         if style.compact {
-            format!("{} ({}%) {}", format_price(price, digits), fixed(move_pct, 2), significant(amount))
+            format!("{} ({}%) {}", fp(price), fixed(move_pct, 2), significant(amount))
         } else {
-            format!("{name}: {} ({}%) {}, Amount: {}", format_price(price, digits), fixed(move_pct, 2), fixed(ticks, 0), significant(amount))
+            format!("{name}: {} ({}%) {}, Amount: {}", fp(price), fixed(move_pct, 2), fixed(ticks, 0), significant(amount))
         }
     };
     let target_above = target_y <= entry_y;

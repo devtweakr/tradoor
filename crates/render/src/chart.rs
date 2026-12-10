@@ -4,7 +4,7 @@
 use tradoor_core::num::Within;
 use tradoor_core::chart::{engine_series_with, EngineSeries};
 use tradoor_core::indicators::Series;
-use tradoor_core::format::{format_compact, format_countdown, format_price, format_turnover, price_precision};
+use tradoor_core::format::{format_billions, format_compact, format_countdown, format_price, format_turnover, price_precision};
 use tradoor_core::live::LiveBar;
 use tradoor_core::indicators::profile::value_area;
 use tradoor_core::indicators::bar_delta;
@@ -605,6 +605,8 @@ pub struct Chart {
     extent: Option<(f64, f64)>,
     precision: usize,
     precision_override: Option<usize>,
+    /// Prices counted in billions, written `1.75T` and `761.80B`: the market-cap indices.
+    billions: bool,
     engine: EngineSeries,
     ribbon: Vec<RibbonRun>,
     study_specs: Vec<StudySpec>,
@@ -723,6 +725,7 @@ impl Chart {
             extent: None,
             precision: 2,
             precision_override: None,
+            billions: false,
             engine: engine_series_with(&[], Styles::default().lengths()),
             ribbon: Vec::new(),
             study_specs: Vec::new(),
@@ -1676,6 +1679,17 @@ impl Chart {
         self.precision_override.unwrap_or(self.precision)
     }
 
+    pub fn set_price_billions(&mut self, billions: bool) {
+        self.billions = billions;
+        self.extent = None;
+        self.touch();
+    }
+
+    /// A price of the instrument's as its axis writes it, `step` apart from the next label or 0.
+    fn price_text(&self, v: f64, step: f64) -> String {
+        if self.billions { format_billions(v, step) } else { format_price(v, Some(self.precision())) }
+    }
+
     fn weight(&self, group: Group) -> f64 {
         self.pane_state.get(&group).map_or(PaneState::default_for(group).weight, |s| s.weight)
     }
@@ -2067,10 +2081,9 @@ impl Chart {
             self.pane_state.entry(*g);
         }
 
-        let p = self.precision();
         // The highest and lowest of every bar held, for the axis's width: found when the bars change, not each frame.
         let (hi, lo) = *self.extent.get_or_insert_with(|| self.candles.iter().fold((f64::NEG_INFINITY, f64::INFINITY), |(h, l), c| (h.max(c.high), l.min(c.low))));
-        let widest = [format_price(hi, Some(p)), format_price(lo, Some(p)), "100.00".to_string()].iter().map(String::len).max().unwrap_or(6);
+        let widest = [self.price_text(hi, 0.0), self.price_text(lo, 0.0), "100.00".to_string()].iter().map(String::len).max().unwrap_or(6);
         self.axis_width = (widest as f32 * self.char_width + 18.0).max(MIN_AXIS_WIDTH).min(self.width * 0.45);
         let plot_w = (self.width - self.axis_width).max(10.0);
         let avail = self.time_axis_top();
@@ -3168,21 +3181,21 @@ impl Chart {
         }
         let mut badges: Vec<Badge> = Vec::new();
         let p = self.precision();
-        badges.push(Badge { pane: 0, y: last_y, text: format_price(last.close, Some(p)), bg: last_color, fg: last_color.contrast_text(), mark: None });
+        badges.push(Badge { pane: 0, y: last_y, text: self.price_text(last.close, 0.0), bg: last_color, fg: last_color.contrast_text(), mark: None });
         if !self.replay {
             let close_at = self.timeframe.end(self.timeframe.align(now));
             badges.push(Badge { pane: 0, y: last_y + badge_h, text: format_countdown(close_at - now), bg: t.countdown_background, fg: t.countdown_text, mark: None });
         }
         for tag in &tpo_tags {
-            badges.push(Badge { pane: 0, y: price.scale.y(tag.price) as f32, text: format_price(tag.price, Some(p)), bg: tag.color.with_alpha(255), fg: tag.color.with_alpha(255).contrast_text(), mark: None });
+            badges.push(Badge { pane: 0, y: price.scale.y(tag.price) as f32, text: self.price_text(tag.price, 0.0), bg: tag.color.with_alpha(255), fg: tag.color.with_alpha(255).contrast_text(), mark: None });
         }
         for (level, color) in drawing_tags {
             let bg = color.with_alpha(255);
-            badges.push(Badge { pane: 0, y: price.scale.y(level) as f32, text: format_price(level, Some(p)), bg, fg: bg.contrast_text(), mark: None });
+            badges.push(Badge { pane: 0, y: price.scale.y(level) as f32, text: self.price_text(level, 0.0), bg, fg: bg.contrast_text(), mark: None });
         }
         for a in &self.alerts {
             let bg = a.color.unwrap_or(t.alert).with_alpha(255);
-            badges.push(Badge { pane: 0, y: price.scale.y(a.price) as f32, text: format_price(a.price, Some(p)), bg, fg: bg.contrast_text(), mark: None });
+            badges.push(Badge { pane: 0, y: price.scale.y(a.price) as f32, text: self.price_text(a.price, 0.0), bg, fg: bg.contrast_text(), mark: None });
         }
         let last_value = |values: &[Option<f64>]| values.iter().rev().flatten().next().copied();
         // A study's "scale" style off keeps all its values off the axis.
@@ -3228,7 +3241,8 @@ impl Chart {
                 Group::Pct | Group::Stoch => 2,
                 _ => ticks::step_decimals(&ticks).max(2),
             };
-            let label = |v: f64| if matches!(pane.group, Group::Oi | Group::Delta | Group::Cvd | Group::Volume) || matches!(pane.group, Group::Formula(_)) && v.abs() >= 1e4 { format_compact(v) } else { format_price(v, Some(decimals)) };
+            let step = if ticks.len() > 1 { (ticks[1] - ticks[0]).abs() } else { 0.0 };
+            let label = |v: f64| if pane.group == Group::Price && self.billions { format_billions(v, step) } else if matches!(pane.group, Group::Oi | Group::Delta | Group::Cvd | Group::Volume) || matches!(pane.group, Group::Formula(_)) && v.abs() >= 1e4 { format_compact(v) } else { format_price(v, Some(decimals)) };
             for v in ticks {
                 let y = pane.scale.y(v) as f32;
                 let near_badge = badges.iter().any(|b| b.pane == pi && (b.y - y).abs() < badge_h);
@@ -3737,7 +3751,7 @@ impl Chart {
             _ => None,
         };
         let bar_px = self.time.bar_spacing as f32;
-        Some(Placed { shape, points, selected: !draft && shape.id.is_some() && shape.id == self.selected, draft, hovered: false, bars, scale: pane.scale, precision, last, plot: pane.plot, fit, series, bar_px, bands, profile })
+        Some(Placed { shape, points, selected: !draft && shape.id.is_some() && shape.id == self.selected, draft, hovered: false, bars, scale: pane.scale, precision, last, plot: pane.plot, fit, series, bar_px, bands, profile, billions: index == 0 && self.billions })
     }
 
     /// A bars pattern's copy: each bar between its first two times, moved on as
@@ -3913,8 +3927,7 @@ impl Chart {
         let hovered = self.crosshair.filter(|(x, y)| *x >= 0.0 && *x < pane.plot.w && *y >= 0.0 && *y < self.time_axis_top()).and_then(|(x, _)| self.time.nearest_bar(f64::from(x)));
         let index = hovered.unwrap_or(n - 1);
         let Some(b) = self.bar(index) else { return Legend::default() };
-        let p = self.precision();
-        let fp = |v: f64| format_price(v, Some(p));
+        let fp = |v: f64| self.price_text(v, 0.0);
         let diff = b.close - b.open;
         let pct = if b.open == 0.0 { 0.0 } else { diff / b.open * 100.0 };
         let sign = if diff > 0.0 { "+" } else { "" };
@@ -3963,7 +3976,7 @@ impl Chart {
     /// price, two for the rest, and `5.327M` for open interest.
     fn format_value(&self, group: Group, v: f64) -> String {
         match group {
-            Group::Price => format_price(v, Some(self.precision())),
+            Group::Price => self.price_text(v, 0.0),
             Group::Oi | Group::Delta | Group::Cvd | Group::Volume => format_compact(v),
             // A formula's own pane holds whatever it works out: decimals by its size, read with no logarithm.
             // Ten thousand and up as 85.34K, 420.8M, 1.49B: a CVD in dollars runs to ten digits.
@@ -6737,6 +6750,19 @@ mod tests {
         assert!((p.1 + (q.1 - p.1) * t - 200.0).abs() < 1.0, "{lines:?}");
         assert!((q.0 - placed.plot.right()).abs() < 1.0, "out to the plot's edge");
         assert!(band.is_some());
+    }
+
+    #[test]
+    fn a_price_in_billions_reads_as_trillions_on_the_axis_and_the_last_price() {
+        let mut c = chart();
+        // TOTAL's own size: 1,500 to 1,950 billion.
+        c.set_candles(candles(500).into_iter().map(|k| Candle { open: k.open * 15.0, high: k.high * 15.0, low: k.low * 15.0, close: k.close * 15.0, ..k }).collect());
+        assert!(!c.render(1_800_000_000_000).texts.iter().any(|t| t.text.ends_with('T')), "no unit until it is asked for");
+        c.set_price_billions(true);
+        let last = c.candles().last().unwrap().close;
+        let texts = &c.render(1_800_000_000_000).texts;
+        assert!(texts.iter().any(|t| t.text == format_billions(last, 0.0)), "the last price as {}", format_billions(last, 0.0));
+        assert!(texts.iter().filter(|t| t.text.ends_with('T')).count() > 3, "the axis in trillions");
     }
 
     #[test]

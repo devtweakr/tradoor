@@ -7,7 +7,7 @@ import { createEffect, createMemo, createResource, createSignal, For, on, onClea
 import { call } from '../engine/client';
 import { catalog, errorText, type Product } from '../lib/api';
 import { lastOf, watchDay } from '../lib/day-feed';
-import { formatPct, formatPrice, formatTurnover, priceDecimals } from '../lib/format';
+import { formatPct, formatPrice, formatTurnover, marketPrice, priceDecimals } from '../lib/format';
 import { ExchangeLogo, exchangeOfVenue, LIVE_EXCHANGES, type ExchangeId } from '../lib/exchanges';
 import { isChartMarket, isMarket, ratioOf, symbolOf, venueLabel } from '../lib/markets';
 import { categoriesOf, inCategory, popularity, rank, type Category, type Kind, type Sort } from '../lib/symbol-rank';
@@ -315,7 +315,7 @@ export function SymbolSearch(props: {
                       <span class="badge" classList={{ bull: p.kind === 'perp' }}>
                         {p.kind.toUpperCase()}
                       </span>
-                      <span class="col num muted">{formatPrice(priceOf(p), p.priceDecimals ?? priceDecimals(priceOf(p)))}</span>
+                      <span class="col num muted">{marketPrice(p.market, priceOf(p), p.priceDecimals ?? priceDecimals(priceOf(p)))}</span>
                       <span class="col s num" classList={{ bull: (p.changePct ?? 0) > 0, bear: (p.changePct ?? 0) < 0 }}>
                         {formatPct(p.changePct)}
                       </span>

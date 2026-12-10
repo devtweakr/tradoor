@@ -12,7 +12,7 @@ import { demoHit } from '../lib/demo';
 import { same } from '../lib/same';
 import { errorText } from '../lib/error-text';
 import { PERP_MARKS, markIndex } from '../lib/mark-order';
-import { parseMarket, ratioLegs, type MarketRef } from '../lib/markets';
+import { inBillions, parseMarket, ratioLegs, type MarketRef } from '../lib/markets';
 import { concatCols, emptyCols, formingRows, intervalMs, lowerBound, openSeries, rangeCols, readKept, sameCols, sliceCols, type CandleSeries, type Cols } from './history';
 import type { RatioSeries } from './ratio';
 import type { TradeSeries } from './seconds';
@@ -942,6 +942,7 @@ class Slot {
     // A ratio has no exchange's tick to keep to: its decimals come from its own
     // moves. Any other market's are read off its prices (-1).
     this.engine.set_price_decimals(series.source === 'ratio' ? (series as RatioSeries).decimals() : -1);
+    this.engine.set_price_billions(inBillions(this.market));
     this.extra = this.extra.filter((b) => b.time > last);
     const closed = this.extra.length > 0 ? concatCols([folded, barCols(this.extra)]) : folded;
     // The exchange vouching for a bar the stream already closed changes no bar:

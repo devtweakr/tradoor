@@ -28,7 +28,7 @@ type FpKit = typeof import('../lib/fp-kit');
 let kitLoaded: FpKit | null = null;
 import { FOOTPRINT_EXTRAS, FOOTPRINT_MODES } from '../workspace/model';
 import { useDismiss } from '../lib/dismiss';
-import { decimalsOf, formatPrice, MAX_PRICE_DECIMALS } from '../lib/format';
+import { decimalsOf, formatPrice, marketPrice, MAX_PRICE_DECIMALS } from '../lib/format';
 import type { LastPrice } from '../lib/last-price';
 import { Icon, type IconName } from '../lib/icons';
 import { readJson, readPref, writePref } from '../lib/prefs';
@@ -2959,7 +2959,7 @@ function LiveBadge(props: { market: string; live: LiveStatus; relayed: boolean; 
     if (!p || !Number.isFinite(p.price)) return '';
     // The chart's own precision stands, even past the cap that keeps float noise out.
     digits = Math.max(p.precision, Math.min(MAX_PRICE_DECIMALS, Math.max(digits, decimalsOf(p.price))));
-    return formatPrice(p.price, digits);
+    return marketPrice(props.market, p.price, digits);
   };
   const state = () => (props.replay ? REPLAY_BADGE : LIVE[props.live]);
   return (
