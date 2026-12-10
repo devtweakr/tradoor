@@ -99,11 +99,11 @@ const WHOLE_MS = 30_000;
 
 /**
  * The least time between two requests to a host that counts them tightly:
- * Bitget allows twenty candle requests a second, and a chart's history asked
- * a dozen pages at once, round after round — half of them answered 429, each
- * then waited out a second or more.
+ * Bitget says twenty candle requests a second but refuses above about seven
+ * (2026-12-10), and one refusal sends the page's every Bitget call through
+ * the server, which is slower. Five a second, the history fill's share beside.
  */
-const SPACING_MS: Record<string, number> = { 'api.bitget.com': 70 };
+const SPACING_MS: Record<string, number> = { 'api.bitget.com': 200 };
 const nextAt = new Map<string, number>();
 
 export async function fetchExchange(url: string): Promise<Response> {
