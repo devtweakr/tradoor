@@ -463,6 +463,19 @@ impl Ingest {
         Ok((before, size(&manifest)))
     }
 
+    /// The day the market's stored bars begin, from its longest stored bars:
+    /// the listing, once a sync has found and written it.
+    fn stored_from(&self, market: &MarketRef) -> Result<Option<i64>, IngestError> {
+        for base in [Interval::D1, Interval::H4, Interval::H1] {
+            for period in self.data.periods(market, base)? {
+                if let Some(first) = self.data.read(market, base, period)?.and_then(|t| t.open_time.first().copied()) {
+                    return Ok(Some(Interval::D1.align(first)));
+                }
+            }
+        }
+        Ok(None)
+    }
+
     pub async fn sync_market(&self, market: &MarketRef, from: i64, now: i64, mut db: Option<&mut Db>) -> Result<SyncStats, IngestError> {
         let mut stats = SyncStats::default();
         let today = Interval::D1.align(now);
@@ -474,8 +487,11 @@ impl Ingest {
         // years before a market existed would otherwise cost a request per empty
         // day, on every pass.
         let kept = self.data.periods(market, Interval::M1)?.first().map(|p| p.start());
-        let from = match kept {
-            Some(start) if requested >= start => requested,
+        let from = match (kept, self.stored_from(market)?) {
+            (Some(start), _) if requested >= start => requested,
+            // Asked for from before the listing (the tracked 2010): the stored
+            // days already begin there, so no pass asks the exchange again.
+            (_, Some(listed)) => listed.max(requested),
             _ => match self.first_day(market, requested, kept.unwrap_or(today), &mut stats).await? {
                 Some(listed) => listed.max(requested),
                 None => match kept {
