@@ -887,13 +887,18 @@ export function ChartPanel(props: { panel: ChartPanelState; training?: TrainingC
   // The candles are the TPO brackets. A weekly split of 15-minute brackets is
   // 672 a profile, so a TPO chart opens with enough for a run of profiles.
   let marketSends = 0;
-  const sendMarket = () => {
+  const sendMarket = (force?: boolean) => {
     marketSends += 1;
     const s = split();
     const perProfile = s ? Math.round(tfMs(s) / tfMs(timeframe())) : 0;
-    send({ t: 'market', id: sid, market: market(), timeframe: timeframe(), bars: s ? Math.min(Math.max(perProfile * 8, 1_500), 6_000) : undefined });
+    send({ t: 'market', id: sid, market: market(), timeframe: timeframe(), bars: s ? Math.min(Math.max(perProfile * 8, 1_500), 6_000) : undefined, force });
   };
-  createEffect(sendMarket);
+  createEffect(() => sendMarket());
+  // A load that failed, or ended with no bars at all, is offered again here rather than by reloading the page.
+  const stuck = () => {
+    const st = status();
+    return !st.loading && st.market === market() && st.timeframe === timeframe() && (!!st.error || st.bars === 0);
+  };
   // Should that run be lost — an error anywhere in the same update ends the
   // rest of it — the chart would keep the last market's bars under this one's
   // name, as an iPhone showed. The engine says which market it holds: a chart
@@ -2183,6 +2188,11 @@ export function ChartPanel(props: { panel: ChartPanelState; training?: TrainingC
             });
           }}
         >
+          <Show when={stuck()}>
+            <button class="chart-refresh" onPointerDown={(e) => e.stopPropagation()} onClick={() => sendMarket(true)}>
+              ↻ {tl('Refresh chart')}
+            </button>
+          </Show>
           {/* A hairline over the chart while the footprint is fetched or filled: how far, or that something is under way. */}
           <Show when={hand()?.error()} keyed>
             {(e) => <div class="fp-error" role="status">{tl(e.text)}</div>}

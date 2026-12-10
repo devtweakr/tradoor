@@ -812,8 +812,8 @@ class Slot {
     this.series = null;
   }
 
-  async load(market: string, timeframe: string, bars = CHART_BARS): Promise<void> {
-    if (market === this.market && timeframe === this.timeframe && bars === this.bars && !this.status.error) return;
+  async load(market: string, timeframe: string, bars = CHART_BARS, force = false): Promise<void> {
+    if (!force && market === this.market && timeframe === this.timeframe && bars === this.bars && !this.status.error) return;
     this.detach();
     const gen = this.gen;
     this.reached = 0;
@@ -1801,7 +1801,7 @@ function handle(msg: ToWorker): void {
       // A load that throws says so on the chart: unheard, the chart kept the
       // last market under the new one's name — and a market already noted as
       // the one held, without an error, is not loaded again when asked.
-      slot.load(msg.market, msg.timeframe, msg.bars).catch((e: unknown) => slot.loadFailed(e));
+      slot.load(msg.market, msg.timeframe, msg.bars, msg.force).catch((e: unknown) => slot.loadFailed(e));
       break;
     case 'studies':
       slot.setStudies(msg.value);

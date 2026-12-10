@@ -327,7 +327,8 @@ export type ToWorker =
   | { t: 'visible'; id: string; value: boolean; parked?: boolean }
   | { t: 'resize'; id: string; width: number; height: number; dpr: number }
   /** `bars`: how many bars of `timeframe` to open with, when not the usual screenful. */
-  | { t: 'market'; id: string; market: string; timeframe: string; bars?: number }
+  /** `force`: loaded again even when it is the market held, as the chart's refresh button asks. */
+  | { t: 'market'; id: string; market: string; timeframe: string; bars?: number; force?: boolean }
   | { t: 'studies'; id: string; value: string }
   /** The reader's formulas on this chart, worked out on its closed bars. */
   | { t: 'formulas'; id: string; value: FormulaRun[] }

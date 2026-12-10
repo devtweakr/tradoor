@@ -501,7 +501,9 @@ export async function openSeries(market: string, base: string, interval: string)
   const at = source === 'archive' ? kept : marketInterval(market, ref.venue, interval);
   const key = `${market}|${at}`;
   let series = registry.get(key);
-  if (!series) {
+  // One that came back with no bars at all is asked again, not kept: an empty
+  // first answer of the exchange's left a chart blank for the quarter hour it is kept.
+  if (!series || (series.exhausted && series.cols.time.length === 0)) {
     series = new Series(key, ref, at, source, disjoint(stored));
     registry.set(key, series);
   }
