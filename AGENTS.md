@@ -1,6 +1,6 @@
 # AGENTS.md — tradoor (desktop_mode fork)
 
-*Compact instruction file for AI agents. Every line answers "Would an agent miss this without help?" — deeper detail lives in `docs/architecture.md` and `docs/format.md`.*
+*Compact instruction file for AI agents. Every line answers "Would an agent miss this without help?" — deeper detail lives in `docs/architecture.md`, `docs/format.md`, and `docs/desktop_mode_spec.md`.*
 
 ## What this repo is
 
@@ -8,44 +8,7 @@ A browser trading terminal: SolidJS UI, a Rust/WASM chart engine in a Web Worker
 
 **This is a fork** of upstream `rsalianto/tradoor` (v0.10.11, AGPL-3.0). Every fork addition serves one purpose: **mobility** — copy the whole repo to any machine and simply run it (scripts, ports 5438/5439/5173 to dodge 8080/5432 collisions, single-container docker, DB travels in `data/postgres`). The fork's defining feature is `TRADOOR_DESKTOP_MODE=true` in `.env`: it bypasses Telegram sign-in and auto-provisions one local account per browser id (journal, training, layouts, scripts, favourites, alerts work without auth). Fork-only files: `AGENTS.md`, `build.sh`, `run.sh`, `stop.sh`, `reset.sh`, `docs/desktop_mode_spec.md` (desktop-mode spec). Everything else tracks upstream — keep changes upstream-compatible to stay mergeable.
 
-## Branch Structure
-
-| Branch | Purpose |
-|--------|---------|
-| `main` | **Clean mirror of upstream/main** — never modified directly |
-| `desktop_mode` | **Fork work**: `main` + desktop-mode commits |
-
-```
-main (upstream)          desktop_mode (fork)
-─────────────────        ──────────────────
-● 11e690f (HEAD)         ● 11e690f
-● 5b8d313 (local mode)   ● 5b8d313
-● ...                    ● ...
-                          ● d650a2d "feat(desktop_mode): desktop mode — zero-config portable trading terminal"
-```
-
-`desktop_mode` is a **regular branch** off `main` (not orphan). This makes sync trivial: `git rebase main` or `git merge main` works cleanly.
-
-## Three Modes Coexist
-
-| Mode | Env Var | Account Model | Auth | Use Case |
-|------|---------|---------------|------|----------|
-| **Normal** (upstream) | (none) | Per-Telegram-user | Telegram sign-in | Production, multi-user |
-| **Local** (upstream) | `TRADOOR_LOCAL_MODE` + `TRADOOR_LOCAL_PASSWORD` | One shared (`local/local`) | Password | Self-hosted personal server |
-| **Desktop** (fork) | `TRADOOR_DESKTOP_MODE` | Per-browser (`x-tradoor-owner`) | None (auto-provision) | Portable, zero-config, manual sync |
-
-## Quickstart
-
-| Step | Command |
-|------|---------|
-| 1. Copy env | `cp .env.example .env` (set `POSTGRES_PASSWORD`; `run.sh` defaults `TRADOOR_BIND`/`TRADOOR_API` to 5439) |
-| 2. Start Postgres | `docker compose -f compose.desktop.yml up -d` (PostgreSQL 18 alpine, container `tradoor-postgres` on 127.0.0.1:5438) |
-| 3. Build WASM | `./scripts/build-wasm.sh` |
-| 4. Build binaries | `cargo build --release` (produces `tradoor-server`, `tradoor-recorder`, `tradoor-backfill` in `target/release/`) |
-| 5. Backfill history | `./target/release/tradoor-backfill binance-perp:BTCUSDT --from 2021-09-01 --track` |
-| 6. Run everything | `./build.sh` once, then `./run.sh [--no-web]` (Postgres docker + native recorder/server + Vite dev) |
-| 7. Stop | `./stop.sh` — `./reset.sh` is DESTRUCTIVE (removes target/, data/, volumes) |
-| 8. Open | `http://127.0.0.1:5173` (Vite proxies `/api` and `/data` to the server) |
+> **Desktop mode spec**: See `docs/desktop_mode_spec.md` for full specification (branch structure, three modes, quickstart, ports, server/client code changes, orchestration scripts, docker compose, sync procedure, key files, operational gotchas).
 
 ## Toolchain pins (mismatches break the build)
 

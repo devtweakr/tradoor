@@ -18,6 +18,8 @@
   <img src="https://img.shields.io/badge/deno-2.x-green.svg" alt="Deno 2.x"/>
 </p>
 
+> **Full specification**: See [`docs/desktop_mode_spec.md`](docs/desktop_mode_spec.md) for complete technical details (architecture, three modes, ports, server/client code changes, orchestration, sync procedure, operational gotchas).
+
 ---
 
 ## 📋 Table of Contents
@@ -49,6 +51,8 @@
 | **Indicators / Frost Scripts** | Local favourites, write your own |
 | **Alerts / Flow / Heatmap** | All work locally |
 | **Trading** | Testnet only (Hyperliquid, Lighter), keys in browser |
+
+> **Complete feature matrix**: See [`docs/desktop_mode_spec.md#feature-matrix`](docs/desktop_mode_spec.md#feature-matrix)
 
 ---
 
@@ -337,6 +341,8 @@ cp .env.example .env
 ./stop.sh  # Stops everything including Postgres
 ```
 
+> **Full quickstart with details**: See [`docs/desktop_mode_spec.md#quickstart-user`](docs/desktop_mode_spec.md#quickstart-user)
+
 ---
 
 ## 🔄 Daily Usage
@@ -352,6 +358,8 @@ cp .env.example .env
 ./stop.sh
 ```
 
+> **Complete orchestration guide**: See [`docs/desktop_mode_spec.md#orchestration-scripts`](docs/desktop_mode_spec.md#orchestration-scripts)
+
 ---
 
 ## 📦 Commands
@@ -365,6 +373,8 @@ cp .env.example .env
 | `./scripts/build-wasm.sh` | Build WASM chart engine only |
 | `cargo build --release` | Native Rust binaries: `tradoor-server`, `tradoor-recorder`, `tradoor-backfill` |
 | `cd web && deno task dev` | Vite dev server only (requires running server) |
+
+> **Full command reference**: See [`docs/desktop_mode_spec.md#orchestration-scripts`](docs/desktop_mode_spec.md#orchestration-scripts)
 
 ---
 
@@ -388,6 +398,8 @@ TRADOOR_DISCORD_GUILD_ID=
 TRADOOR_FOOTPRINT_HISTORY=binance-perp:BTCUSDT@2026-01-01
 ```
 
+> **Complete env reference**: See [`docs/desktop_mode_spec.md#environment-variables`](docs/desktop_mode_spec.md#environment-variables)
+
 ---
 
 ## 🔌 Ports
@@ -397,6 +409,8 @@ TRADOOR_FOOTPRINT_HISTORY=binance-perp:BTCUSDT@2026-01-01
 | 5438 | Postgres (docker → host) |
 | 5439 | tradoor-server API (native) |
 | 5173 | Vite dev server (proxies `/api`, `/data`) |
+
+> **Port details**: See [`docs/desktop_mode_spec.md#ports-desktop_mode-convention`](docs/desktop_mode_spec.md#ports-desktop_mode-convention)
 
 ---
 
@@ -410,6 +424,8 @@ TRADOOR_FOOTPRINT_HISTORY=binance-perp:BTCUSDT@2026-01-01
 | Layouts/Favourites/Scripts | Postgres + localStorage | ✅ Yes |
 | Trading keys | Browser localStorage | ❌ Per-device |
 
+> **Full persistence details**: See [`docs/desktop_mode_spec.md#persistence`](docs/desktop_mode_spec.md#persistence)
+
 ---
 
 ## 🔄 Manual Sync Across Devices
@@ -417,6 +433,8 @@ TRADOOR_FOOTPRINT_HISTORY=binance-perp:BTCUSDT@2026-01-01
 1. **Device A**: Settings → Account → copy "This browser's id"
 2. **Device B**: Settings → Account → paste id in "Use another id" → click "Use"
 3. Both devices now share: journal, training, layouts, favourites, scripts, drawings, alerts
+
+> **Complete sync guide**: See [`docs/desktop_mode_spec.md#manual-cross-device-sync`](docs/desktop_mode_spec.md#manual-cross-device-sync)
 
 ---
 
@@ -427,6 +445,8 @@ TRADOOR_FOOTPRINT_HISTORY=binance-perp:BTCUSDT@2026-01-01
 | **Normal** (upstream) | (none) | Per-Telegram | Telegram | Production |
 | **Local** (upstream) | `TRADOOR_LOCAL_MODE` + `TRADOOR_LOCAL_PASSWORD` | Shared | Password | Self-hosted |
 | **Desktop** (this fork) | `TRADOOR_DESKTOP_MODE` | Per-browser | None | Portable, zero-config |
+
+> **Full mode comparison**: See [`docs/desktop_mode_spec.md#three-modes-coexist`](docs/desktop_mode_spec.md#three-modes-coexist) and [`docs/desktop_mode_spec.md#differences-from-upstream`](docs/desktop_mode_spec.md#differences-from-upstream)
 
 ---
 
@@ -441,6 +461,8 @@ TRADOOR_FOOTPRINT_HISTORY=binance-perp:BTCUSDT@2026-01-01
 ```
 
 Smart: re-runs are idempotent — only downloads missing days.
+
+> **Backfill details**: See [`docs/desktop_mode_spec.md#backfill-history`](docs/desktop_mode_spec.md#backfill-history)
 
 ---
 
