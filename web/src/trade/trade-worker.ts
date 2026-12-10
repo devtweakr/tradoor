@@ -23,7 +23,7 @@ import { LIGHTER, LighterConn, LighterHub } from './venues/lighter';
 const scope = self as unknown as DedicatedWorkerGlobalScope;
 const say = (m: FromWorker) => scope.postMessage(m);
 
-let urls = { hyperliquid: '', lighter: '', lighterGlue: '' };
+let urls = { hyperliquid: '', lighter: '' };
 let hlSigner: Promise<Signer> | null = null;
 const signer = () => (hlSigner ??= loadSigner(urls.hyperliquid));
 
@@ -78,7 +78,7 @@ async function hubOf(venue: Venue, network: Network): Promise<Hub> {
   const key = `${venue}:${network}`;
   let hub = hubs.get(key);
   if (!hub) {
-    hub = venue === 'hyperliquid' ? new HlHub(network, env, signer) : new LighterHub(network, env, () => ({ wasm: urls.lighter, glue: urls.lighterGlue }));
+    hub = venue === 'hyperliquid' ? new HlHub(network, env, signer) : new LighterHub(network, env, () => urls.lighter);
     hubs.set(key, hub);
     try {
       await hub.start();

@@ -2710,6 +2710,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "tradoor-lighter-wasm"
+version = "0.12.1"
+dependencies = [
+ "tradoor-trade",
+]
+
+[[package]]
 name = "tradoor-limits"
 version = "0.12.1"
 dependencies = [

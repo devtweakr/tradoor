@@ -71,7 +71,7 @@
     {
       "name": "lighter signer wasm",
       "path": "dist/assets/lighter-*.wasm",
-      "limit": "2800 kB",
+      "limit": "24 kB",
       "gzip": true
     }
   ],

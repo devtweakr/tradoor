@@ -275,7 +275,7 @@ export interface AlgoState {
 export type Books = Record<string, { bid: number; ask: number }>;
 
 export type ToWorker =
-  | { t: 'start'; signers: { hyperliquid: string; lighter: string; lighterGlue: string } }
+  | { t: 'start'; signers: { hyperliquid: string; lighter: string } }
   | { t: 'addWatch'; id: number; venue: Venue; network: Network; owner: string; label: string; accountIndex?: number }
   | { t: 'newAgent'; id: number; network: Network; owner: string; validUntil: number }
   | { t: 'approveAgent'; id: number; network: Network; owner: string; label: string; agent: string; action: unknown; nonce: number; signature: { r: string; s: string; v: number } }

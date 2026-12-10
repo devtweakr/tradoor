@@ -10,7 +10,6 @@ import { parseMarket } from '../lib/markets';
 import { readJson, writePref } from '../lib/prefs';
 import { toast } from '../lib/toasts';
 import lighterUrl from '../wasm/lighter/lighter.wasm?url';
-import lighterGlueUrl from '../wasm/lighter/wasm_exec.js?url';
 import signerUrl from '../wasm/trade/trade.wasm?url';
 import { approveAgent, splitSignature } from './hyperliquid';
 import { setTradeOn } from './present';
@@ -65,7 +64,7 @@ export function start(): Worker {
   // Their trades in the journal, for a browser signed in with Telegram.
   void import('./journal-sync').then((m) => m.startJournalSync());
   const abs = (u: string) => new URL(u, location.href).href;
-  worker.postMessage({ t: 'start', signers: { hyperliquid: abs(signerUrl), lighter: abs(lighterUrl), lighterGlue: abs(lighterGlueUrl) } } satisfies ToWorker);
+  worker.postMessage({ t: 'start', signers: { hyperliquid: abs(signerUrl), lighter: abs(lighterUrl) } } satisfies ToWorker);
   worker.onmessage = (e: MessageEvent<FromWorker>) => {
     const m = e.data;
     switch (m.t) {

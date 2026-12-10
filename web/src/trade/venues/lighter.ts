@@ -2,7 +2,7 @@
  * Lighter in the trade worker. One hub a network: the markets (prices and sizes
  * as integers, by each market's decimals), one socket for the best bids and
  * asks and every account's positions, trades and figures, and tradoor's own
- * signer (signers/lighter), which signs orders, cancels, changes and leverage
+ * signer (crates/trade, `lighter`), which signs orders, cancels, changes and leverage
  * and has no way to sign a transfer or a withdrawal.
  *
  * Each API key has its own nonce, counted here from the exchange's; a
@@ -10,6 +10,7 @@
  * Open orders need an auth token signed by the key: a watched account shows
  * its positions and trades, not its orders.
  */
+import { loadLighterSigner } from '../lighter-signer';
 import { fromHex, toHex } from '../signer';
 import type { AccountRef, Fill, Guards, Link, MarketInfo, Network, OpenOrder, OrderRequest, PastOrder, Position } from '../protocol';
 import { emptyState, Follows, guard, num, throttle, tpslOf, triggerLimit, type Candle, type Child, type Conn, type Env, type Hub } from './common';
@@ -58,25 +59,16 @@ export class LighterHub implements Hub {
   constructor(
     readonly network: Network,
     readonly env: Env,
-    private signerUrls: () => { wasm: string; glue: string },
+    private signerUrl: () => string,
   ) {}
 
   get api() {
     return LIGHTER[this.network];
   }
 
-  /** tradoor's Lighter signer, loaded the first time it is needed: a few megabytes, so only then. */
+  /** tradoor's Lighter signer, loaded the first time it is needed. */
   signer(): Promise<SignerCall> {
-    this.signerCall ??= (async () => {
-      const { wasm, glue } = this.signerUrls();
-      await import(/* @vite-ignore */ glue);
-      const go = new (globalThis as unknown as { Go: new () => { importObject: WebAssembly.Imports; run(i: WebAssembly.Instance): Promise<void> } }).Go();
-      const { instance } = await WebAssembly.instantiateStreaming(fetch(wasm), go.importObject).catch(async () => WebAssembly.instantiate(await (await fetch(wasm)).arrayBuffer(), go.importObject));
-      void go.run(instance);
-      const fn = (globalThis as unknown as { tradoorLighter?: (json: string) => string }).tradoorLighter;
-      if (!fn) throw new Error('The Lighter signer did not start');
-      return (req) => JSON.parse(fn(JSON.stringify(req)));
-    })();
+    this.signerCall ??= loadLighterSigner(this.signerUrl());
     return this.signerCall;
   }
 
