@@ -436,8 +436,9 @@ pub enum Ex {
     Shape(ShapeOp, Vec<Ex>, Option<Box<Tx>>, At),
     /// The place of the bar that holds a moment.
     BarAt(Box<Ex>),
-    /// Another market's value on this bar, the market named by the text: `close("bybit-perp")`.
-    Of(Field, Box<Tx>),
+    /// Another market's value on this bar, the market named by the text: `close("bybit-perp")`;
+    /// or, the text a timeframe, the chart's own bars as that timeframe's candle `back` before this one: `high("1D", 1)`.
+    Of(Field, Box<Tx>, Box<Ex>),
     /// A function of the script's, written out here: its lines, then the slot it gives back in.
     Call(Box<(Vec<Run>, usize)>),
 }
@@ -1883,11 +1884,15 @@ impl<'a> Compiler<'a> {
                 let x = self.num(x, top)?;
                 return Ok(Any::T(Tx::Num(Box::new(x), Fmt::Duration)));
             }
-            _ if args.len() == 1 && FIELDS.iter().any(|(n, _)| *n == name) => {
+            _ if (1..=2).contains(&args.len()) && FIELDS.iter().any(|(n, _)| *n == name) => {
                 let field = FIELDS.iter().find(|(n, _)| *n == name).map(|(_, f)| *f).unwrap_or(Field::Close);
+                let back = match args.get(1) {
+                    Some(b) => self.num(b, top)?,
+                    None => Ex::Num(0.0),
+                };
                 return match self.any(&args[0], top)? {
-                    Any::T(market) => Ok(Any::N(Ex::Of(field, Box::new(market)))),
-                    _ => Err(Error::at(args[0].at, format!("{name}(market) reads another market, named as \"bybit-perp\" or \"okx-spot:ETHUSDT\""))),
+                    Any::T(market) => Ok(Any::N(Ex::Of(field, Box::new(market), Box::new(back)))),
+                    _ => Err(Error::at(args[0].at, format!("{name}(market) reads another market, named as \"bybit-perp\"; {name}(\"1D\", back) a higher timeframe of this one"))),
                 };
             }
             "barat" => {
@@ -1949,7 +1954,7 @@ impl<'a> Compiler<'a> {
                     };
                     self.hold(1, node.at)?;
                     self.program.sites.push(Keep::CvdOf);
-                    return Ok(Any::N(Ex::Keep(self.program.sites.len() - 1, vec![reset, Ex::Of(Field::Delta, Box::new(market))])));
+                    return Ok(Any::N(Ex::Keep(self.program.sites.len() - 1, vec![reset, Ex::Of(Field::Delta, Box::new(market), Box::new(Ex::Num(0.0)))])));
                 }
                 _ => return Err(Error::at(node.at, "cvd(), cvd(condition), cvd(market) or cvd(market, condition)")),
             }
@@ -2175,7 +2180,7 @@ fn join(a: Tx, b: Tx) -> Tx {
 fn has_keep(e: &Ex) -> bool {
     match e {
         Ex::Keep(..) | Ex::Call(..) => true,
-        Ex::Back(_, a, _) | Ex::Neg(a) | Ex::Not(a) | Ex::BarAt(a) => has_keep(a),
+        Ex::Back(_, a, _) | Ex::Neg(a) | Ex::Not(a) | Ex::BarAt(a) | Ex::Of(_, _, a) => has_keep(a),
         Ex::Bin(_, a, b) => has_keep(a) || has_keep(b),
         Ex::Pick(c, a, b) => has_keep(c) || has_keep(a) || has_keep(b),
         Ex::Math(_, args) | Ex::List(_, _, args, _) | Ex::Shape(_, args, _, _) => args.iter().any(has_keep),

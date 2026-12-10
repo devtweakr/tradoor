@@ -77,6 +77,8 @@ pub const MAX_STEPS: u64 = 40_000_000;
 pub const MAX_BARS: usize = 100_000;
 /// Other markets one script reads: `cvd("bybit-perp")`.
 pub const MAX_MARKETS: usize = 40;
+/// Higher timeframes one script reads: `high("1D", 1)`.
+pub const MAX_TIMEFRAMES: usize = 8;
 pub const MAX_LISTS: usize = 32;
 /// What one list holds: pushed when full, its oldest value is let go.
 pub const MAX_LIST: usize = 5_000;

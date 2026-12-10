@@ -919,3 +919,80 @@ fn upcolor_and_downcolor_are_the_themes_own() {
     assert_eq!(out.plots.iter().find(|p| p.title == "Up").unwrap().color, Some(crate::compile::UPCOLOR));
     fails("upcolor = 1\nplot(close, \"C\")", 1, "");
 }
+
+/// Each bar's candle of a higher timeframe by hand: the one it is in so far, and the ones closed before it.
+fn by_hand(k: &Columns, key: impl Fn(i64) -> i64) -> (Vec<[f64; 5]>, Vec<usize>, Vec<[f64; 5]>) {
+    let (mut so_far, mut of, mut ends) = (Vec::new(), Vec::new(), Vec::<[f64; 5]>::new());
+    for i in 0..k.time.len() {
+        let first = i == 0 || key(k.time[i] as i64) != key(k.time[i - 1] as i64);
+        if first && i > 0 {
+            ends.push(so_far[i - 1]);
+        }
+        let c: [f64; 5] = if first {
+            [k.open[i], k.high[i], k.low[i], k.close[i], k.volume[i]]
+        } else {
+            let p: [f64; 5] = so_far[i - 1];
+            [p[0], p[1].max(k.high[i]), p[2].min(k.low[i]), k.close[i], p[4] + k.volume[i]]
+        };
+        so_far.push(c);
+        of.push(ends.len());
+    }
+    (so_far, of, ends)
+}
+
+#[test]
+fn a_higher_timeframe_is_the_charts_own_bars_grouped_with_nothing_read_ahead() {
+    use tradoor_core::time::{month_index, week_index, DAY};
+    let c = candles();
+    let k = columns(&c);
+    let src = "plot(open(\"1D\"), \"O\")\nplot(high(\"1D\"), \"H\")\nplot(low(\"D\", 1), \"L1\")\nplot(close(\"1W\", 2), \"C2\")\nplot(volume(\"4h\"), \"V\")\nplot(high(\"240\", 1), \"H240\")\nplot(close(\"1M\", 1), \"M1\")\nplot(high(\"4h\", 1), \"H4\")";
+    let bars = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others: &[] };
+    let out = run(src, &[], &bars, 2).unwrap_or_else(|e| panic!("{e}"));
+    assert!(out.wanted.is_empty(), "a timeframe is no market");
+    let back = |(so_far, of, ends): &(Vec<[f64; 5]>, Vec<usize>, Vec<[f64; 5]>), n: usize, col: usize| -> Vec<f64> {
+        (0..so_far.len()).map(|i| if n == 0 { so_far[i][col] } else { of[i].checked_sub(n).map_or(f64::NAN, |j| ends[j][col]) }).collect()
+    };
+    let day = by_hand(&k, |t| t.div_euclid(DAY));
+    let h4 = by_hand(&k, |t| t.div_euclid(4 * HOUR));
+    let week = by_hand(&k, week_index);
+    let month = by_hand(&k, month_index);
+    let alike = |name: &str, want: Vec<f64>| {
+        let got = line(&out, name);
+        assert!(got.iter().zip(&want).all(|(a, b)| a == b || (a.is_nan() && b.is_nan())), "{name}");
+    };
+    alike("O", back(&day, 0, 0));
+    alike("H", back(&day, 0, 1));
+    alike("L1", back(&day, 1, 2));
+    alike("C2", back(&week, 2, 3));
+    alike("V", back(&h4, 0, 4));
+    alike("H240", back(&h4, 1, 1));
+    alike("M1", back(&month, 1, 3));
+    alike("H4", line(&out, "H240").to_vec());
+    assert!(line(&out, "M1").iter().any(|v| !v.is_nan()), "the bars span months");
+
+    // Run again with fewer bars: what was drawn on a bar never changes, as on a forming bar.
+    let n = 1_234;
+    let cut = Bars { time: &k.time[..n], open: &k.open[..n], high: &k.high[..n], low: &k.low[..n], close: &k.close[..n], volume: &k.volume[..n], buy: &[], others: &[] };
+    let part = run(src, &[], &cut, 2).unwrap();
+    for p in &part.plots {
+        let full = line(&out, &p.title);
+        assert!(p.values.iter().zip(full).all(|(a, b)| a == b || (a.is_nan() && b.is_nan())), "{} read ahead", p.title);
+    }
+}
+
+#[test]
+fn a_timeframe_takes_a_count_back_and_a_market_does_not() {
+    let err = |src: &str| check(src).err().map(|e| e.message).unwrap_or_default();
+    assert!(err("plot(close(\"bybit-perp\", 1))").contains("another market is read on this bar alone"));
+    assert!(err("plot(delta(\"1D\"))").contains("not a timeframe"));
+    assert!(err("plot(cvd(\"4h\"))").contains("not a timeframe"));
+    let many = (1..=9).map(|h| format!("plot(high(\"{h}h\"))")).collect::<Vec<_>>().join("\n");
+    assert!(err(&many).contains(&format!("{MAX_TIMEFRAMES} timeframes at most")));
+    // The help page's example.
+    let strat = "up = high(\"1D\") > high(\"1D\", 1)\ndown = low(\"1D\") < low(\"1D\", 1)\nkind = isna(high(\"1D\", 1)) ? na : (up and down ? 3 : (up ? 2 : (down ? -2 : 1)))\nplot(high(\"1D\", 1), \"Yesterday's high\", green, 1, steps)\nplot(low(\"1D\", 1), \"Yesterday's low\", red, 1, steps)\nmark(changed(kind) and kind == 3, \"3\", above, orange)";
+    let out = check(strat).unwrap_or_else(|e| panic!("{e}"));
+    let out = check("plot(high(\"1D\", -1), \"Neg\")\nplot(high(\"1D\", na), \"Na\")\nplot(high(\"1D\", 400), \"Far\")").unwrap();
+    for name in ["Neg", "Na", "Far"] {
+        assert!(line(&out, name).iter().all(|v| v.is_nan()), "{name}");
+    }
+}

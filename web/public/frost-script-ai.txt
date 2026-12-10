@@ -170,6 +170,16 @@ open high low close volume delta cvd ("bybit-perp"): the chart's coin there;
 ("okx-spot:ETH") that coin; ("coinbase-spot:BTCUSD") that market. Pine's
 request.security of another symbol on the chart's timeframe becomes this.
 
+HIGHER TIMEFRAMES (the chart's own symbol; 8 at most)
+
+open high low close volume ("4h") ("1D") ("1W") ("1M") ("240" = minutes), UTC:
+that timeframe's candle so far, built from the chart's bars; ("1D", n) the one
+n back, closed. request.security(syminfo.tickerid, "D", high) becomes
+high("1D"); with high[1] and lookahead_on, high("1D", 1). Only these five
+values: anything else on a higher timeframe (an ema of daily closes) is
+written by hand from them with state and changed(day). high("1D")[1] is
+its value one chart bar ago, not the day before: use high("1D", 1).
+
 MATHS (anywhere)
 
 abs sqrt log log10 exp pow round(x) round(x, digits) floor ceil sign
@@ -266,6 +276,7 @@ str.tostring(x) / (x, "#.##") / (x, format.mintick)   str(x) / str(round(x, 2)) 
 bar_index, last_bar_index          bar, lastbar
 barstate.isfirst / islast          isfirst / islast
 timeframe.change("D"/"W"/"M"/"12M")   changed(day/week/month/year)
+timeframe.change("240")            changed(floor(hour / 4)) (hours that divide a day)
 ta.change(time("W")) != 0          changed(week)
 dayofweek == dayofweek.monday      dayofweek == monday
 timestamp(y, m, d, h, min)         date(y, m, d, h, min)
@@ -291,8 +302,9 @@ table.cell(t, c, r, text, text_color=x, bgcolor=y)   cell(c, r, text, x, y)
 
 NOT AVAILABLE: SAY SO, DO NOT FAKE IT
 
-request.security of another timeframe (another symbol on the chart's
-timeframe is OTHER MARKETS above); strategy.* beyond the orders above
+request.security of another symbol on another timeframe, or of anything but
+open, high, low, close and volume on a higher one (see HIGHER TIMEFRAMES);
+strategy.* beyond the orders above
 (pyramiding, several named entries at once, partial exits, strategy.equity and
 the trade lists); alert.freq_* (an alert is told once a closed bar);
 timenow and the clock (use the newest bar's time instead); polyline.*;
