@@ -534,7 +534,8 @@ impl Ingest {
         if !serves {
             return Ok(());
         }
-        let start = base.align(now - keeps.span(step) + step).max(from);
+        // Two bars inside what it keeps: Gate counts the forming bar among its 10,000.
+        let start = base.align(now - keeps.span(step) + 2 * step).max(from);
         if start >= until {
             return Ok(());
         }

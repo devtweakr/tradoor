@@ -189,6 +189,8 @@ mod tests {
 
 /// Bars one candle request returns at most.
 pub const MAX_CANDLES: u32 = 2000;
+/// The earliest time a perpetual's candle window may reach: 2018-01-01.
+const FIRST: i64 = 1_514_764_800_000;
 
 /// A perpetual's bars (`BTC-USDT`) opening in `[from, to]`. Its days open at
 /// midnight in Beijing, off tradoor's UTC days: those are rolled up instead.
@@ -203,6 +205,8 @@ pub fn klines_url(contract: &str, interval: tradoor_core::Interval, from: i64, t
         I::H4 => "4hour",
         _ => return None,
     };
+    // A window reaching before 2018 is refused outright, though nothing traded then.
+    let (from, to) = (from.max(FIRST), to.max(FIRST));
     Some(format!("https://api.hbdm.com/linear-swap-ex/market/history/kline?contract_code={contract}&period={period}&from={}&to={}", from.div_euclid(1000), to.div_euclid(1000)))
 }
 
