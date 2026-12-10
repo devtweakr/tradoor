@@ -339,10 +339,25 @@ impl Ingest {
                     *url = format!("{}{rest}", self.config.binance_spot_rest);
                 }
             }
-            tokio::time::sleep(self.config.pace).await;
-            stats.rest_requests += 1;
-            let body = self.ask(&request).await?.ok_or_else(|| IngestError::Http(format!("404 from {}", request.url())))?;
-            let mut klines = (source.parse)(market.venue, &String::from_utf8_lossy(&body))?;
+            // An exchange that refuses in its answer rather than by status (BingX's
+            // "try again later") is asked again after a pause, three times at most.
+            let mut klines = Vec::new();
+            for attempt in 0..4u32 {
+                tokio::time::sleep(self.config.pace).await;
+                stats.rest_requests += 1;
+                let body = self.ask(&request).await?.ok_or_else(|| IngestError::Http(format!("404 from {}", request.url())))?;
+                match (source.parse)(market.venue, &String::from_utf8_lossy(&body)) {
+                    Ok(read) => {
+                        klines = read;
+                        break;
+                    }
+                    Err(e @ tradoor_venues::VenueError::Api { .. }) if attempt < 3 => {
+                        tracing::warn!(%market, error = %e, attempt, "refused, asking again");
+                        tokio::time::sleep(Duration::from_secs(5 << attempt)).await;
+                    }
+                    Err(e) => return Err(e.into()),
+                }
+            }
             klines.retain(|k| k.open_time >= cursor && k.open_time < end);
             dedupe(&mut klines);
             let dropped = drop_misaligned(interval, &mut klines);
