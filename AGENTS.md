@@ -257,5 +257,3 @@ The desktop mode architecture is intentionally designed to enable future Flatpak
 - **Configurable bind**: `TRADOOR_BIND` already supports `host:port`; add `unix:///path` parsing for single-port/socket deployments
 - **Single binary**: `cargo build --release` produces `tradoor-server`, `tradoor-recorder`; future `tradoor-desktop` embeds web assets
 - **No browser deps**: Trading keys use IndexedDB + WebCrypto — replace with platform keyring without changing trade worker logic
-
-See `plan/desktop_mode/08_platpak_readiness.md` (deferred) — implementation plan preserved in git history.
