@@ -161,6 +161,26 @@ fn gate_request(market: &MarketRef, native: &str, interval: Interval, from: i64,
     gate::klines_url(market.venue, native, interval, from, to).map(Request::Get)
 }
 
+/// How far back an exchange that keeps each length for a while of its own
+/// serves bars of `base`: `Some(Some(t))` from `t`, `Some(None)` from the
+/// listing, `None` as its `keeps` says for every length. BingX, measured
+/// 2026-12-11: perpetuals' 5m 45 days, 15m a hundred, hours since 2024-04-27,
+/// 4 hours and days since the listing; spot's 5m and 15m 45 days, hours and
+/// 4 hours a year. A day short of each, as the edge moves on.
+pub fn served_since(venue: Venue, base: Interval, now: i64) -> Option<Option<i64>> {
+    const DAY: i64 = 86_400_000;
+    let days = |n: i64| Some(Some(now - (n - 1) * DAY));
+    match (venue, base) {
+        (Venue::BingxPerp, Interval::M5) => days(45),
+        (Venue::BingxPerp, Interval::M15) => days(100),
+        (Venue::BingxPerp, Interval::H1) => Some(Some(1_714_348_800_000)),
+        (Venue::BingxPerp, Interval::H4 | Interval::D1) => Some(None),
+        (Venue::BingxSpot, Interval::M5 | Interval::M15) => days(45),
+        (Venue::BingxSpot, Interval::H1 | Interval::H4) => days(365),
+        _ => None,
+    }
+}
+
 /// The source of an exchange's past bars, where tradoor reads them on the server.
 pub fn kline_source(venue: Venue) -> Option<KlineSource> {
     Some(match venue {
@@ -168,7 +188,8 @@ pub fn kline_source(venue: Venue) -> Option<KlineSource> {
         Venue::BybitSpot | Venue::BybitPerp => KlineSource { page: bybit::MAX_KLINES, keeps: None, request: bybit_request, parse: |_, b| bybit::parse_klines(b) },
         Venue::OkxSpot | Venue::OkxPerp => KlineSource { page: okx::MAX_CANDLES, keeps: None, request: okx_request, parse: okx::parse_klines },
         Venue::BitgetSpot | Venue::BitgetPerp => KlineSource { page: bitget::MAX_CANDLES, keeps: None, request: bitget_request, parse: |_, b| bitget::parse_klines(b) },
-        Venue::BingxSpot | Venue::BingxPerp => KlineSource { page: bingx::max_candles(venue), keeps: (venue == Venue::BingxSpot).then_some(Keeps::Days(7)), request: bingx_request, parse: |_, b| bingx::parse_klines(b) },
+        // Minutes a week (spot) or a year (perpetuals); the longer lengths each as `served_since` says.
+        Venue::BingxSpot | Venue::BingxPerp => KlineSource { page: bingx::max_candles(venue), keeps: Some(Keeps::Days(if venue == Venue::BingxSpot { 7 } else { 365 })), request: bingx_request, parse: |_, b| bingx::parse_klines(b) },
         // Keeps its last 5,000 bars of each length: recorded forward, not filled back.
         Venue::HyperliquidPerp => KlineSource { page: hyperliquid::MAX_CANDLES, keeps: Some(Keeps::Bars(hyperliquid::MAX_CANDLES)), request: hyperliquid_request, parse: |_, b| hyperliquid::parse_klines(b) },
         Venue::CoinbaseSpot => KlineSource { page: coinbase::MAX_CANDLES, keeps: None, request: coinbase_request, parse: |_, b| coinbase::parse_klines(b) },

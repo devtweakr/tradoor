@@ -102,9 +102,11 @@ pub fn parse_perps(contracts: &str, tickers: Option<&str>) -> Result<Vec<Product
     Ok(unique(list))
 }
 
-/// Bars one candle request returns at most.
-pub fn max_candles(venue: Venue) -> u32 {
-    if venue.kind() == Kind::Perp { 1440 } else { 1000 }
+/// Bars one candle request returns at most: a thousand. Perpetuals give 1,440
+/// minutes, but a thousand of any longer length however many are asked, and
+/// a window of 1,440 hours lost its oldest 440 (2026-12-11).
+pub fn max_candles(_: Venue) -> u32 {
+    1000
 }
 
 /// Whether BingX serves bars this long: spot stops at four hours.

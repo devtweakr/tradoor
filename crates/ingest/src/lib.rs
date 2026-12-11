@@ -17,8 +17,8 @@ use tradoor_core::time::DAY;
 use tradoor_core::Interval;
 use tradoor_store::{DataDir, Db};
 use tradoor_venues::kline::to_ticks;
-use tradoor_venues::source::{kline_source, native_name, Keeps, Request};
-use tradoor_venues::{binance, Exchange, MarketRef, OwnedKline};
+use tradoor_venues::source::{kline_source, native_name, served_since, Keeps, Request};
+use tradoor_venues::{binance, gate, Exchange, MarketRef, OwnedKline, Venue};
 
 const MINUTE: i64 = 60_000;
 
@@ -385,7 +385,12 @@ impl Ingest {
             return Ok(Some(from));
         };
         let window = 900 * probe.ms().expect("fixed");
-        let mut cursor = from;
+        // Not before what the exchange serves of that length at all: BingX spot
+        // refuses a request reaching further back than its year of 4 hours.
+        let mut cursor = match served_since(market.venue, probe, to) {
+            Some(Some(t)) => from.max(probe.align(t) + window / 900),
+            _ => from,
+        };
         while cursor < to {
             let end = (cursor + window).min(to);
             if let Some(bars) = self.rest(market, probe, cursor, end, stats).await? {
@@ -603,21 +608,49 @@ impl Ingest {
     #[allow(clippy::too_many_arguments)]
     async fn served(&self, market: &MarketRef, base: Interval, from: i64, until: i64, keeps: Keeps, now: i64, stats: &mut SyncStats) -> Result<(), IngestError> {
         let step = base.ms().expect("hours and days are fixed");
-        if self.data.periods(market, base)?.first().is_some_and(|p| p.start() < until) {
-            return Ok(());
-        }
         // A length the exchange does not serve (BingX spot's days) is only rolled up.
         let native = self.native(market).await;
         let serves = kline_source(market.venue).is_some_and(|s| (s.request)(market, &native, base, from, from, s.page).is_some());
         if !serves {
+            // Its days from the 4 hours kept just before, on UTC's grid as they are.
+            if base == Interval::D1 {
+                self.days_from_4h(market, now, stats)?;
+            }
             return Ok(());
         }
         // Two bars inside what it keeps: Gate counts the forming bar among its 10,000.
-        let start = base.align(now - keeps.span(step) + 2 * step).max(from);
-        if start >= until {
+        let start = match served_since(market.venue, base, now) {
+            Some(since) => since.map_or(from, |t| base.align(t) + step).max(from),
+            None => base.align(now - keeps.span(step) + 2 * step).max(from),
+        };
+        // Gate's older bars are in its monthly files (hours, 4 hours).
+        let archived = if matches!(market.venue, Venue::GateSpot | Venue::GatePerp) && matches!(base, Interval::H1 | Interval::H4) { from } else { start };
+        // Up to the oldest bar stored, which a pass before kept: once, but for
+        // what no source had then (a file missing), asked again after a while
+        // that doubles to a day.
+        let stored = match self.data.periods(market, base)?.first() {
+            Some(p) => self.data.read(market, base, *p)?.and_then(|t| t.open_time.first().copied()),
+            None => None,
+        };
+        let until = match stored {
+            Some(t) if t < archived + DAY => return Ok(()),
+            Some(t) => until.min(t),
+            None => until,
+        };
+        let key = format!("{market}|{}|served", base.as_str());
+        if archived >= until || self.waiting(&key, now).is_some() {
             return Ok(());
         }
-        let Some(bars) = self.rest(market, base, start, until, stats).await? else { return Ok(()) };
+        let mut parts = Vec::new();
+        if archived < start {
+            parts.extend(self.gate_archive(market, &native, base, archived, start.min(until), stats).await?);
+        }
+        if start < until {
+            parts.extend(self.rest(market, base, start, until, stats).await?);
+        }
+        let reached = parts.iter().filter_map(|t| t.open_time.first().copied()).min();
+        self.settle(&key, stored.is_some() && reached.is_none_or(|t| t >= archived + DAY), now);
+        let Some(bars) = TickCandles::merge(&parts)? else { return Ok(()) };
         let mut files: Vec<(Period, Vec<i64>)> = Vec::new();
         for &t in &bars.open_time {
             let p = Period::for_bar(base, t, now);
@@ -633,6 +666,61 @@ impl Ingest {
         }
         tracing::info!(%market, base = base.as_str(), bars = bars.len(), "kept as the exchange serves it");
         Ok(())
+    }
+
+    /// Days folded from the stored 4 hours, for an exchange that serves no
+    /// days (BingX spot, whose own start at 16:00): the closed ones not stored.
+    fn days_from_4h(&self, market: &MarketRef, now: i64, stats: &mut SyncStats) -> Result<(), IngestError> {
+        let mut parts = Vec::new();
+        for p in self.data.periods(market, Interval::H4)? {
+            parts.extend(self.data.read(market, Interval::H4, p)?);
+        }
+        let Some(hours) = TickCandles::merge(&parts)? else { return Ok(()) };
+        // Not a first day the 4 hours begin inside of: it would be part of one.
+        let first = hours.open_time.first().copied().unwrap_or(0);
+        let whole = Interval::D1.align(first) + if Interval::D1.align(first) == first { 0 } else { DAY };
+        let days = hours.aggregate(Interval::D1).slice(whole, Interval::D1.align(now));
+        let mut start = 0;
+        while start < days.len() {
+            let period = Period::for_bar(Interval::D1, days.open_time[start], now);
+            let end = days.open_time.iter().position(|&t| t >= period.end()).unwrap_or(days.len());
+            self.write_merged(market, Interval::D1, period, days.slice(period.start(), period.end()), &[])?;
+            stats.files_written += 1;
+            start = end;
+        }
+        Ok(())
+    }
+
+    /// Gate's `base` bars in `[from, to)` from its monthly files: what its REST
+    /// no longer keeps. A month with no file is a month before the listing.
+    async fn gate_archive(&self, market: &MarketRef, native: &str, base: Interval, from: i64, to: i64, stats: &mut SyncStats) -> Result<Option<TickCandles>, IngestError> {
+        let contract = if market.venue == Venue::GatePerp {
+            let body = self.ask(&Request::Get(gate::contract_url(native))).await?.ok_or_else(|| IngestError::Http(format!("Gate has no contract {native}")))?;
+            Some(gate::contract_size(&String::from_utf8_lossy(&body)).ok_or_else(|| IngestError::Http(format!("Gate's contract {native} has no size")))?)
+        } else {
+            None
+        };
+        let mut parts = Vec::new();
+        let mut month = Period::containing(from, Tier::Month);
+        while month.start() < to {
+            let Period::Month(y, m) = month else { unreachable!("a month") };
+            let Some(url) = gate::archive_url(market.venue, native, base, &format!("{y}{m:02}")) else { break };
+            tokio::time::sleep(self.config.pace).await;
+            stats.rest_requests += 1;
+            if let Some(gz) = self.ask(&Request::Get(url)).await? {
+                let csv = tradoor_codec::partition::gunzip(&gz).map_err(|e| IngestError::Http(format!("Gate's {y}-{m:02} file: {e}")))?;
+                let mut klines = gate::parse_archive(&String::from_utf8_lossy(&csv), contract)?;
+                klines.retain(|k| k.open_time >= from && k.open_time < to);
+                dedupe(&mut klines);
+                stats.bars_fetched += klines.len() as u64;
+                if !klines.is_empty() {
+                    parts.push(to_ticks(base, &klines)?);
+                }
+            }
+            month = next_month(month);
+        }
+        tracing::info!(%market, base = base.as_str(), months = parts.len(), "Gate's monthly files read");
+        Ok(TickCandles::merge(&parts)?)
     }
 
     /// `fresh` written to `target`, over what `target` and the finer files it
