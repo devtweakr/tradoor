@@ -203,9 +203,9 @@ const baseBars = (series: CandleSeries, tf: TfInfo, bars: number): number =>
       : Math.min(intervalMs(series.interval) < tf.barMs ? MAX_FOLDED_BARS : MAX_BASE_BARS, Math.ceil((bars * tf.barMs) / intervalMs(series.interval)));
 
 // The candles this browser keeps, read by a file of its own the first time a chart pages back.
-readKept(async (key, before, want) => {
+readKept(async (key, before, want, cols) => {
   await import(/* @vite-ignore */ keptUrl);
-  return (self as unknown as { tradoorKept: typeof import('./kept').read }).tradoorKept(key, before, want, (b) => decode_partition(b) as unknown as Cols);
+  return (self as unknown as { tradoorKept: typeof import('./kept').read }).tradoorKept(key, before, want, (b) => decode_partition(b) as unknown as Cols, cols);
 });
 
 /** A chart's candles: one market's series, or one market priced in another. */

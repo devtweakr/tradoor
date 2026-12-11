@@ -182,9 +182,10 @@ function disjoint(list: readonly PartitionInfo[]): PartitionInfo[] {
  * The months this browser keeps of a market (candle-store), before `before`,
  * newest last, enough for `want` bars; `all` when the oldest is the market's
  * listing. Null when nothing kept reaches back from `before`. The worker sets
- * it, loading the reader as a file of its own.
+ * it, loading the reader as a file of its own. A `want` below zero tells it
+ * instead the bars a chart fetched before `before`, to keep (kept.ts `told`).
  */
-type Kept = (key: string, before: number, want: number) => Promise<{ parts: Cols[]; all: boolean } | null>;
+type Kept = (key: string, before: number, want: number, fetched?: Cols) => Promise<{ parts: Cols[]; all: boolean } | null>;
 let kept: Kept | null = null;
 export const readKept = (read: Kept): void => void (kept = read);
 
@@ -360,7 +361,10 @@ export class Series {
       if (loaded.time.length > 0 || got.all) return loaded.time.length;
     }
     // Before the first stored file, or a market with none: page back through the exchange.
-    return this.pageBack(want);
+    const added = await this.pageBack(want);
+    // What was fetched, to be kept for next time (kept.ts `told`).
+    if (added > 0 && this.source === 'exchange') void kept?.(this.key, end ?? 1e15, -1, this.cols);
+    return added;
   }
 
   private async loadPartitions(want: number): Promise<number> {

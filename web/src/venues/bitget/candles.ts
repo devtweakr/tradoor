@@ -69,8 +69,8 @@ export const rows: Rows = async (venue, native, interval, range, limit, getJson,
     if (older.length === 0) break;
     got = [...older, ...got];
     to = older[0]![0]!;
-    // A short page is the start of the market.
-    if (older.length < ask - 1) break;
+    // A short page is not the start of the market: a request spans 90 days at
+    // most, 90 bars of days. Only an empty one is (above).
   }
   return inRange(got, range);
 };
