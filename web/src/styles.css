@@ -353,6 +353,10 @@ button:has(> svg) > span, .venue-name, .sig-score .div { text-box: trim-both cap
 /* Cut sideways alone: the trimmed text's descenders sit below its box (Bybit read Bvbit). */
 .ss-venues .grow { flex: 1; min-width: 0; overflow-x: clip; text-overflow: ellipsis; }
 .ss-all { width: 18px; text-align: center; color: var(--muted); }
+.ss-lock { display: grid; place-items: center; width: 20px; height: 20px; margin: -4px -4px -4px 0; color: var(--muted); opacity: 0.45; cursor: pointer; }
+.ss-venues button:hover .ss-lock { opacity: 1; }
+.ss-lock:hover { color: var(--text); }
+.ss-lock.on { color: var(--primary); opacity: 1; }
 .list .row { display: flex; align-items: center; gap: 10px; padding: 3px 8px; white-space: nowrap; cursor: pointer; }
 .list .row.cur { background: var(--surface-3); }
 .list .row.cur .sym { color: var(--primary); }
