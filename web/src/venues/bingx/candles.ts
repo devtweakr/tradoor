@@ -102,7 +102,9 @@ export const rows: Rows = async (venue, native, interval, range, limit, getJson,
   const end = range.end ?? Date.now();
   switch (venue) {
     case 'bingx-perp': {
-      const own = await perpPage(native, interval, end, limit, getJson);
+      // Asked to now, it answers two fewer than asked, and a short page reads as the
+      // start of the market: the chart stopped at its first screen (2026-12-11).
+      const own = (await perpPage(native, interval, end, Math.min(limit + 2, 1440), getJson)).slice(-limit);
       // Short of the range: the length's own bars stop here, or the market starts.
       const from = Math.max(range.start ?? 0, end - limit * ms);
       const before = own.length > 0 ? own[0]![0]! - 1 : end;
