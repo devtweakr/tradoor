@@ -451,6 +451,7 @@ To roll back, set `TRADOOR_IMAGE` in `.env` to an earlier commit's tag and run `
 - **Partner exchanges:** Rewards in the top bar lists referral links (`web/src/components/Referrals.tsx`), offered once per browser; `?noreferral` turns the offer off on a device.
 - **Flow of other coins:** signed-in readers add up to seven coins of their own; the server records at most twenty at a time.
 - **Indices:** TOTAL, BTC.D and the rest are worked out by the server from CoinGecko's figures; the VIX is Cboe's, delayed.
+- **Hyperliquid minutes before December 2026** come from [Hydromancer's Reservoir](https://huggingface.co/datasets/Hydromancer/hyperliquid-reservoir) (CC BY 4.0): `tradoor-backfill hyperliquid-perp:HYPEUSD --from 2025-11-18 --hydromancer --track`.
 
 </details>
 

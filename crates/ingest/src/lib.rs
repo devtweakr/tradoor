@@ -425,8 +425,15 @@ impl Ingest {
         }
         let have = merged(&parts)?.slice(lo, closed_hi);
         let mut parts = vec![have.clone()];
+        // An exchange that keeps only its last bars is not asked for minutes
+        // from before them: a stretch no source had (Hyperliquid's days before
+        // the recorder, past Hydromancer's copy) would be asked again each pass.
+        let served_from = kline_source(market.venue).and_then(|s| s.keeps).map_or(i64::MIN, |k| now - k.span(MINUTE));
         for (a, b) in missing_ranges(&have, lo, closed_hi) {
-            if let Some(t) = self.rest(market, Interval::M1, a, b, stats).await? {
+            if b <= served_from {
+                continue;
+            }
+            if let Some(t) = self.rest(market, Interval::M1, a.max(served_from), b, stats).await? {
                 parts.push(t);
             }
         }

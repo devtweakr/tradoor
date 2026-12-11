@@ -4,6 +4,8 @@
 //! days, and writes the partitions and manifest. Safe to re-run: anything already
 //! on disk is skipped.
 
+mod hydromancer;
+
 use std::path::PathBuf;
 use std::time::Instant;
 
@@ -47,6 +49,10 @@ struct Args {
     /// nothing else: no exchange is asked.
     #[arg(long)]
     lean: bool,
+    /// Hyperliquid perpetuals: first keep the minutes Hydromancer's free copy
+    /// has (from 2025-11-18), which Hyperliquid no longer serves, then sync.
+    #[arg(long)]
+    hydromancer: bool,
 }
 
 #[tokio::main]
@@ -83,6 +89,12 @@ async fn main() -> anyhow::Result<()> {
             tracing::info!(%market, before, after, "rewritten lean");
         }
         return Ok(());
+    }
+
+    if args.hydromancer {
+        let first = tradoor_core::time::parse_iso(hydromancer::FIRST).expect("a date");
+        let days = hydromancer::import(ingest.data(), &markets, from.max(first), now_ms() - 86_400_000).await?;
+        tracing::info!(days, "Hydromancer's minutes kept");
     }
 
     // A market goes to the recorder once its years are written, not before: the
