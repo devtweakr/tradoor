@@ -667,8 +667,9 @@ impl Period {
     }
 }
 
-/// A higher timeframe's candles built from the chart's bars: nothing in one is
-/// read before the bar that made it, so the newest is the candle so far.
+/// A higher timeframe's candles built from bars at the chart's times, the chart's or another
+/// market's: nothing in one is read before the bar that made it, so the newest is the candle
+/// so far. A bar another market lacks (NaN) adds nothing.
 struct Frame {
     /// The candle each bar falls in.
     of: Vec<u32>,
@@ -679,31 +680,35 @@ struct Frame {
 }
 
 impl Frame {
-    fn build(bars: &Bars, period: Period) -> Self {
-        let n = bars.len();
+    /// From the times and open, high, low, close and volume columns.
+    fn build(time: &[f64], cols: [&[f64]; 5], period: Period) -> Self {
+        let n = time.len();
         let (mut of, mut so_far, mut ends) = (Vec::with_capacity(n), Vec::with_capacity(n), Vec::new());
         let mut key = i64::MIN;
         let mut c = [NA; 5];
-        for i in 0..n {
-            let at = |xs: &[f64]| xs.get(i).copied().unwrap_or(NA);
-            let k = period.key(at(bars.time) as i64);
-            let (high, low) = (at(bars.high), at(bars.low));
+        for (i, t) in time.iter().enumerate() {
+            let [open, high, low, close, volume] = cols.map(|xs| xs.get(i).copied().unwrap_or(NA));
+            let k = period.key(*t as i64);
             if i == 0 || k != key {
                 if i > 0 {
                     ends.push(c);
                 }
                 key = k;
-                c = [at(bars.open), high, low, NA, at(bars.volume)];
-            } else {
+                c = [NA; 5];
+            }
+            if !close.is_nan() {
+                if c[3].is_nan() {
+                    c = [open, high, low, close, 0.0];
+                }
                 if high > c[1] || c[1].is_nan() {
                     c[1] = high;
                 }
                 if low < c[2] || c[2].is_nan() {
                     c[2] = low;
                 }
-                c[4] += at(bars.volume);
+                c[3] = close;
+                c[4] += volume;
             }
-            c[3] = at(bars.close);
             of.push(ends.len() as u32);
             so_far.push(c);
         }
@@ -1049,16 +1054,7 @@ impl Machine<'_> {
         if market.is_empty() {
             return Ok(NA);
         }
-        let Some(k) = self.bars.others.iter().position(|o| o.market == market) else {
-            if !self.wanted.iter().any(|w| &**w == market) {
-                if self.wanted.len() + self.bars.others.len() >= MAX_MARKETS {
-                    return Err(Error::whole(format!("a script reads {MAX_MARKETS} other markets at most")));
-                }
-                self.wanted.push(Rc::from(market));
-            }
-            return Ok(NA);
-        };
-        self.read[k] = true;
+        let Some(k) = self.other(market)? else { return Ok(NA) };
         let o = &self.bars.others[k];
         let at = |xs: &[f64]| xs.get(i).copied().unwrap_or(NA);
         Ok(match field {
@@ -1077,20 +1073,25 @@ impl Machine<'_> {
         })
     }
 
-    /// The chart's own bars as `period`'s candles: the one this bar is in, so far, or `back` closed ones before it.
-    fn higher(&mut self, field: Field, name: &Rc<str>, period: Period, back: f64) -> Result<f64, Error> {
-        let k = match self.frames.iter().position(|(n, _)| n == name) {
-            Some(k) => k,
-            None => {
-                if self.frames.len() >= MAX_TIMEFRAMES {
-                    return Err(Error::whole(format!("a script reads {MAX_TIMEFRAMES} timeframes at most")));
+    /// Which of the markets given is `market`, noted as read; None, and noted as wanted, where it was not given.
+    fn other(&mut self, market: &str) -> Result<Option<usize>, Error> {
+        let Some(k) = self.bars.others.iter().position(|o| o.market == market) else {
+            if !self.wanted.iter().any(|w| &**w == market) {
+                if self.wanted.len() + self.bars.others.len() >= MAX_MARKETS {
+                    return Err(Error::whole(format!("a script reads {MAX_MARKETS} other markets at most")));
                 }
-                // Built once, over every bar.
-                self.count(self.n as u64 * 4, None)?;
-                self.frames.push((name.clone(), Frame::build(self.bars, period)));
-                self.frames.len() - 1
+                self.wanted.push(Rc::from(market));
             }
+            return Ok(None);
         };
+        self.read[k] = true;
+        Ok(Some(k))
+    }
+
+    /// The chart's own bars, or another market's (`market`, not empty), as `period`'s candles: the one
+    /// this bar is in, so far, or `back` closed ones before it. A period no longer than the chart's
+    /// bar is the bars themselves.
+    fn higher(&mut self, field: Field, name: &Rc<str>, market: &str, period: Period, back: f64) -> Result<f64, Error> {
         let column = match field {
             Field::Open => 0,
             Field::High => 1,
@@ -1098,6 +1099,27 @@ impl Machine<'_> {
             Field::Close => 3,
             Field::Volume => 4,
             Field::Delta => return Err(Error::whole(format!("delta and cvd read another market, not a timeframe: \"{name}\""))),
+        };
+        let k = match self.frames.iter().position(|(n, _)| n == name) {
+            Some(k) => k,
+            None => {
+                if self.frames.len() >= MAX_TIMEFRAMES {
+                    return Err(Error::whole(format!("a script reads {MAX_TIMEFRAMES} timeframes at most")));
+                }
+                let b = self.bars;
+                let cols = if market.is_empty() {
+                    [b.open, b.high, b.low, b.close, b.volume]
+                } else {
+                    // Built once that market is given: until then, na.
+                    let Some(o) = self.other(market)? else { return Ok(NA) };
+                    let o = &b.others[o];
+                    [o.open, o.high, o.low, o.close, o.volume]
+                };
+                // Built once, over every bar.
+                self.count(self.n as u64 * 4, None)?;
+                self.frames.push((name.clone(), Frame::build(b.time, cols, period)));
+                self.frames.len() - 1
+            }
         };
         let back = back.round();
         if back.is_nan() || back < 0.0 || back > MAX_LOOKBACK as f64 {
@@ -1241,8 +1263,16 @@ impl Machine<'_> {
                     Ex::Num(v) => *v,
                     e => self.ex(e)?,
                 };
-                match Period::parse(&market) {
-                    Some(period) => self.higher(*field, &market, period, back)?,
+                // "bybit-perp@1h", "binance-spot:ETH@USDT@1h": another market's timeframe, a count
+                // after its last @ (a letter there is a quote: "coinbase-spot@USD"). Read as bytes:
+                // slicing a text brings in a panic's formatting.
+                let at = market.as_bytes().iter().rposition(|b| *b == b'@').filter(|at| market.as_bytes().get(at + 1).is_some_and(u8::is_ascii_digit));
+                let (who, frame) = match at {
+                    Some(at) => (market.get(..at).unwrap_or(""), market.get(at + 1..).unwrap_or("")),
+                    None => ("", &*market),
+                };
+                match Period::parse(frame) {
+                    Some(period) => self.higher(*field, &market, who, period, back)?,
                     None if back != 0.0 => return Err(Error::whole(format!("{market}: a timeframe such as \"4h\", \"1D\", \"1W\" or \"1M\" takes a count back; another market is read on this bar alone"))),
                     None => self.of(*field, &market)?,
                 }

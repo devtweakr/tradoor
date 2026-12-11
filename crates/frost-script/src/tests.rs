@@ -996,3 +996,35 @@ fn a_timeframe_takes_a_count_back_and_a_market_does_not() {
         assert!(line(&out, name).iter().all(|v| v.is_nan()), "{name}");
     }
 }
+
+#[test]
+fn another_markets_timeframe_is_its_bars_grouped_as_the_charts_are() {
+    let c = candles();
+    let k = columns(&c);
+    let n = k.time.len();
+    let src = "plot(close(\"bybit-perp@1D\"), \"C\")\nplot(high(\"bybit-perp@4h\", 1), \"H\")\nplot(close(\"1D\"), \"Own\")\nplot(close(\"@1D\"), \"Bare\")\nplot(low(\"bybit-perp@1s\"), \"Short\")";
+    let bare = Bars { time: &k.time, open: &k.open, high: &k.high, low: &k.low, close: &k.close, volume: &k.volume, buy: &[], others: &[] };
+    let first = run(src, &[], &bare, 2).unwrap_or_else(|e| panic!("{e}"));
+    assert_eq!(first.wanted, ["bybit-perp"], "the market loaded once, on the chart's timeframe, however many of its timeframes are read");
+    assert!(line(&first, "C").iter().all(|v| v.is_nan()), "na until it is given");
+    assert_eq!(line(&first, "Bare"), line(&first, "Own"), "no market before @ is the chart's own");
+
+    // The same bars as the chart's, but for one it lacks.
+    let gap = 40;
+    let hole = |xs: &[f64]| xs.iter().enumerate().map(|(i, v)| if i == gap { f64::NAN } else { *v }).collect::<Vec<f64>>();
+    let (open, high, low, close, volume) = (hole(&k.open), hole(&k.high), hole(&k.low), hole(&k.close), hole(&k.volume));
+    let given = [Other { market: "bybit-perp", open: &open, high: &high, low: &low, close: &close, volume: &volume, buy: &[] }];
+    let out = run(src, &[], &Bars { others: &given, ..bare }, 2).unwrap_or_else(|e| panic!("{e}"));
+    assert!(out.wanted.is_empty() && out.read == ["bybit-perp"]);
+    let (theirs, own) = (line(&out, "C"), line(&out, "Own"));
+    assert!((0..n).filter(|i| *i != gap).all(|i| theirs[i] == own[i]), "its daily close is the chart's where it has the same bars");
+    assert_eq!(theirs[gap], theirs[gap - 1], "a bar it lacks leaves its candle as it was");
+    assert_eq!(&line(&out, "Short")[..gap], &k.low[..gap], "a timeframe no longer than the chart's is its own bars");
+    assert!(line(&out, "H").iter().any(|v| !v.is_nan()));
+
+    let quote = run("plot(close(\"coinbase-spot@USD\"), \"Q\")\nplot(close(\"binance-spot:ETH@USDT@1h\"), \"E\")", &[], &bare, 2).unwrap();
+    assert_eq!(quote.wanted, ["coinbase-spot@USD", "binance-spot:ETH@USDT"], "a quote after @ is a market's, a count a timeframe");
+    let err = |src: &str| check(src).err().map(|e| e.message).unwrap_or_default();
+    assert!(err("plot(delta(\"bybit-perp@1h\"))").contains("not a timeframe"));
+    assert!(err("plot(close(\"bybit-perp@USD\", 1))").contains("another market is read on this bar alone"));
+}

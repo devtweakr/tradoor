@@ -170,7 +170,7 @@ open high low close volume delta cvd ("bybit-perp"): the chart's coin there;
 ("okx-spot:ETH") that coin; ("coinbase-spot:BTCUSD") that market. Pine's
 request.security of another symbol on the chart's timeframe becomes this.
 
-HIGHER TIMEFRAMES (the chart's own symbol; 8 at most)
+HIGHER TIMEFRAMES (the chart's symbol or another; 8 at most)
 
 open high low close volume ("4h") ("1D") ("1W") ("1M") ("240" = minutes), UTC:
 that timeframe's candle so far, built from the chart's bars; ("1D", n) the one
@@ -179,6 +179,12 @@ high("1D"); with high[1] and lookahead_on, high("1D", 1). Only these five
 values: anything else on a higher timeframe (an ema of daily closes) is
 written by hand from them with state and changed(day). high("1D")[1] is
 its value one chart bar ago, not the day before: use high("1D", 1).
+Another market's: its name, @ and the timeframe: close("bybit-perp@1h"),
+high("okx-spot:ETH@4h", 1), close("binance-spot:ETH@USDT@1D"); its candles
+built from its bars on the chart's timeframe, as the chart's are. A timeframe
+no longer than the chart's is that market's own bars. On a seconds chart
+another market has bars only on Binance spot. request.security("BYBIT:BTCUSDT.P",
+"60", close) becomes close("bybit-perp@1h").
 
 MATHS (anywhere)
 
@@ -302,8 +308,8 @@ table.cell(t, c, r, text, text_color=x, bgcolor=y)   cell(c, r, text, x, y)
 
 NOT AVAILABLE: SAY SO, DO NOT FAKE IT
 
-request.security of another symbol on another timeframe, or of anything but
-open, high, low, close and volume on a higher one (see HIGHER TIMEFRAMES);
+request.security of anything but open, high, low, close and volume on
+another timeframe (see HIGHER TIMEFRAMES), and delta or cvd on one;
 strategy.* beyond the orders above
 (pyramiding, several named entries at once, partial exits, strategy.equity and
 the trade lists); alert.freq_* (an alert is told once a closed bar);
