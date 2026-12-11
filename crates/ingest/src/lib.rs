@@ -470,6 +470,25 @@ impl Ingest {
         Ok((before, size(&manifest)))
     }
 
+    /// Day files of a closed month that already has its file, folded into it:
+    /// days written beside the month after it was made (an import still under
+    /// way when a recorder pass ran). Returns the months written.
+    fn fold_loose_days(&self, market: &MarketRef, now: i64) -> Result<u32, IngestError> {
+        let mut by_month: HashMap<Period, Vec<Period>> = HashMap::new();
+        for day in self.data.periods(market, Interval::M1)? {
+            if day.tier() == Tier::Day && day.month().is_closed(now) && self.data.exists(market, Interval::M1, day.month()) {
+                by_month.entry(day.month()).or_default().push(day);
+            }
+        }
+        for (month, days) in &by_month {
+            self.write_merged(market, Interval::M1, *month, TickCandles::empty(Interval::M1), days)?;
+            for day in days {
+                self.data.remove(market, Interval::M1, *day)?;
+            }
+        }
+        Ok(by_month.len() as u32)
+    }
+
     /// The day the market's stored bars begin, from its longest stored bars:
     /// the listing, once a sync has found and written it.
     fn stored_from(&self, market: &MarketRef) -> Result<Option<i64>, IngestError> {
@@ -531,6 +550,7 @@ impl Ingest {
         // reported at the end, so the periods after it still get written.
         let mut failures = Vec::new();
         let from = minutes_from;
+        stats.files_written += self.fold_loose_days(market, now)?;
         let mut month = Period::containing(from, Tier::Month);
         while month.start() < today {
             if month.is_closed(now) {
@@ -719,6 +739,28 @@ mod tests {
             t.volume.push(1);
         }
         t
+    }
+
+    #[test]
+    fn loose_days_of_a_closed_month_are_folded_into_its_file() {
+        let dir = std::env::temp_dir().join(format!("tradoor-ingest-loose-{}", std::process::id()));
+        let ingest = Ingest::new(DataDir::new(&dir), Config::default()).unwrap();
+        let market = MarketRef::parse("hyperliquid-perp:HYPEUSD").unwrap();
+        let jan = Period::Month(2026, 1);
+        let first = jan.start() / MINUTE;
+        // The month as a recorder pass folded it, the 1st only; the 17th written beside it after.
+        ingest.data.write(&market, Interval::M1, jan, &minutes(&[first, first + 1])).unwrap();
+        let day = Period::Day(2026, 1, 17);
+        ingest.data.write(&market, Interval::M1, day, &minutes(&[day.start() / MINUTE])).unwrap();
+        // The open month's days are the recorder's own, left as they are.
+        let open = Period::Day(2026, 2, 3);
+        ingest.data.write(&market, Interval::M1, open, &minutes(&[open.start() / MINUTE])).unwrap();
+        let now = Period::Month(2026, 2).start() + 5 * DAY;
+        assert_eq!(ingest.fold_loose_days(&market, now).unwrap(), 1);
+        assert_eq!(ingest.data.read(&market, Interval::M1, jan).unwrap().unwrap().len(), 3, "the 17th is in the month");
+        assert!(!ingest.data.exists(&market, Interval::M1, day), "and its day file gone");
+        assert!(ingest.data.exists(&market, Interval::M1, open));
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
