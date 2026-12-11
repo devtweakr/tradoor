@@ -98,12 +98,13 @@ const ANSWER_MS = 7_000;
 const WHOLE_MS = 30_000;
 
 /**
- * The least time between two requests to a host that counts them tightly:
- * Bitget says twenty candle requests a second but refuses above about seven
- * (2026-12-10), and one refusal sends the page's every Bitget call through
- * the server, which is slower. Five a second, the history fill's share beside.
+ * The least time between two requests to a host that counts them tightly: a
+ * chart's history asks a dozen pages at once, and a refusal holds the chart
+ * back seconds. Bitget says twenty candle requests a second but refuses above
+ * about seven (2026-12-10); OKX twenty in two seconds. Under each, with the
+ * history fill's share beside.
  */
-const SPACING_MS: Record<string, number> = { 'api.bitget.com': 200 };
+const SPACING_MS: Record<string, number> = { 'api.bitget.com': 200, 'www.okx.com': 150 };
 const nextAt = new Map<string, number>();
 
 export async function fetchExchange(url: string): Promise<Response> {
@@ -122,9 +123,13 @@ export async function fetchExchange(url: string): Promise<Response> {
     try {
       const res = await fetch(url, { signal: abort.signal });
       clearTimeout(timer);
-      // 418 and 429 are this address banned or counted out, not the market
-      // having nothing: the server asks instead, as for a network that refuses.
-      if (res.status !== 418 && res.status !== 429) {
+      // 418 is this address banned, and a 429 from Binance one about to be:
+      // the server asks instead, as for a network that refuses. Elsewhere a
+      // 429 is only "slower", from a network that reaches the exchange: the
+      // caller waits and asks again here (getJson). Sent to the server, every
+      // call to that exchange went the slower way for five minutes, through
+      // the server's own smaller share (Bitget and OKX, 2026-12-11).
+      if (res.status !== 418 && !(res.status === 429 && isBinance(host))) {
         // Begun: the body has what is left of the whole answer's time.
         setTimeout(() => abort.abort(), WHOLE_MS - (Date.now() - started));
         reached(host);

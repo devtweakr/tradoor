@@ -976,7 +976,10 @@ export function ChartPanel(props: { panel: ChartPanelState; training?: TrainingC
   createEffect(
     on(viewKind, (kind) => {
       const saved = parseView(untrack(() => props.panel[VIEW_FIELD[kind]]));
-      send({ t: 'view', id: sid, kind, spacing: saved?.[0] ?? Number.NaN, right: saved?.[1] ?? Number.NaN });
+      // The zoom as saved, at the newest bars: a chart left scrolled back into
+      // history would open there, on another market or a shorter history all
+      // but empty.
+      send({ t: 'view', id: sid, kind, spacing: saved?.[0] ?? Number.NaN, right: saved ? Math.max(saved[1], 2) : Number.NaN });
     }),
   );
   createEffect(() => {
@@ -1909,6 +1912,12 @@ export function ChartPanel(props: { panel: ChartPanelState; training?: TrainingC
           <Icon name="camera" size={13} />
         </button>
         <span class="spacer" />
+        {/* Beside the stream's badge, where a chart that did not load is looked at; never over the bars. */}
+        <Show when={stuck()}>
+          <button class="chart-refresh" onClick={() => sendMarket(true)}>
+            ↻ {tl('Refresh chart')}
+          </button>
+        </Show>
         <LiveBadge market={market()} live={status().live} relayed={status().relayed} price={price()} replay={replaying()} />
       </div>
 
@@ -2188,11 +2197,6 @@ export function ChartPanel(props: { panel: ChartPanelState; training?: TrainingC
             });
           }}
         >
-          <Show when={stuck()}>
-            <button class="chart-refresh" onPointerDown={(e) => e.stopPropagation()} onClick={() => sendMarket(true)}>
-              ↻ {tl('Refresh chart')}
-            </button>
-          </Show>
           {/* A hairline over the chart while the footprint is fetched or filled: how far, or that something is under way. */}
           <Show when={hand()?.error()} keyed>
             {(e) => <div class="fp-error" role="status">{tl(e.text)}</div>}

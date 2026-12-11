@@ -7,7 +7,7 @@
  * Run with `deno task test`; tsc skips this file (see tsconfig exclude).
  */
 import { assertEquals } from 'jsr:@std/assert@1';
-import { concatCols, emptyCols, openSeries, sameCols, Series } from './history.ts';
+import { concatCols, emptyCols, getJson, openSeries, sameCols, Series } from './history.ts';
 import { parseMarket } from '../lib/markets.ts';
 import { isBlocked, reached } from './reach.ts';
 
@@ -69,6 +69,23 @@ Deno.test('bars brought again unchanged are known as the same, and one changed f
   assertEquals(sameCols(cols([1, 2, 3]), cols([1, 2])), false, 'a bar more');
   assertEquals(sameCols(cols([9, 2, 3]), cols([1, 2, 3])), false, 'an older bar put right');
   assertEquals(sameCols(emptyCols(), concatCols([emptyCols()])), true);
+});
+
+Deno.test('a 429 from an exchange but Binance is waited out and asked again straight, not sent through the server', async () => {
+  const asked: string[] = [];
+  const real = globalThis.fetch;
+  globalThis.fetch = ((input: string | URL | Request) => {
+    const href = typeof input === 'string' ? input : input instanceof URL ? input.href : input.url;
+    asked.push(href.startsWith('/api/relay') ? 'relay' : 'direct');
+    return Promise.resolve(asked.length === 1 ? new Response('{"code":"50011"}', { status: 429 }) : new Response('{"data":[]}', { status: 200 }));
+  }) as typeof fetch;
+  try {
+    assertEquals(await getJson('https://www.okx.com/api/v5/market/history-candles?instId=ETH-USDT-SWAP'), { data: [] });
+    assertEquals(asked, ['direct', 'direct']);
+    assertEquals(isBlocked('www.okx.com'), false, 'the network reaches OKX: later calls go straight too');
+  } finally {
+    globalThis.fetch = real;
+  }
 });
 
 Deno.test('an address banned or counted out by the exchange gets its bars through the server', async () => {
