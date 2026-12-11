@@ -67,9 +67,9 @@ const PAGE_LIMIT: Partial<Record<Venue, number>> = {
  * The newer exchanges': a bar under the thousand Gate takes, as a range may touch
  * one more than it spans, and every one of them can do that. Bitfinex comes
  * through the relay, where few pages count, and Coinbase serves three hundred;
- * Bitget and Bitunix two hundred.
+ * Bitunix two hundred. Bitget's loader gathers its own 200-bar pages behind one.
  */
-export const pageLimit = ({ venue }: MarketRef): number => PAGE_LIMIT[venue] ?? (venue === 'coinbase-spot' ? 299 : venue.startsWith('bitfinex') ? 10000 : /^bit(get|unix)/.test(venue) ? 200 : 999);
+export const pageLimit = ({ venue }: MarketRef): number => PAGE_LIMIT[venue] ?? (venue === 'coinbase-spot' ? 299 : venue.startsWith('bitfinex') ? 10000 : venue.startsWith('bitunix') ? 200 : 999);
 
 
 export const sleep = (ms: number) => new Promise<void>((resolve) => setTimeout(resolve, ms));
@@ -101,10 +101,11 @@ const WHOLE_MS = 30_000;
  * The least time between two requests to a host that counts them tightly: a
  * chart's history asks a dozen pages at once, and a refusal holds the chart
  * back seconds. Bitget says twenty candle requests a second but refuses above
- * about seven (2026-12-10); OKX twenty in two seconds. Under each, with the
- * history fill's share beside.
+ * about seven (2026-12-10); OKX twenty in two seconds; BingX says "try again
+ * later" to eight asked together (2026-12-11). Under each, with the history
+ * fill's share beside.
  */
-const SPACING_MS: Record<string, number> = { 'api.bitget.com': 200, 'www.okx.com': 150 };
+const SPACING_MS: Record<string, number> = { 'api.bitget.com': 200, 'www.okx.com': 150, 'open-api.bingx.com': 150 };
 const nextAt = new Map<string, number>();
 
 export async function fetchExchange(url: string): Promise<Response> {

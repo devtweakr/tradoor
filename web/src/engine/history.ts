@@ -288,12 +288,20 @@ export class Series {
     // meanwhile: in one piece, a second chart on these bars waited on all of
     // it for its first screen — sixty of Bitget's 200-bar pages, twenty
     // seconds. A pause between chunks keeps under the exchanges' rates.
+    // A chunk the exchange refused is asked again 2, 8 and 32 s later: given
+    // up, the chart kept its first screen and never scrolled further back.
+    let failures = 0;
     const more = async () => {
       if (this.cols.time.length >= bars || this.exhausted) return;
       const before = this.cols.time.length;
-      if ((await this.olderChunk(bars - before)) === 0) this.exhausted = true;
+      try {
+        if ((await this.olderChunk(bars - before)) === 0) this.exhausted = true;
+        failures = 0;
+      } catch {
+        if (++failures > 3) return;
+      }
       if (this.cols.time.length !== before) this.emit();
-      if (this.cols.time.length < bars && !this.exhausted) setTimeout(() => void this.run(more), BACKFILL_PAUSE_MS);
+      if (this.cols.time.length < bars && !this.exhausted) setTimeout(() => void this.run(more), BACKFILL_PAUSE_MS * 4 ** failures);
     };
     // The first chunk waits too, so another chart's first screen asked in the
     // same moment — the Values panel's, a second chart's — goes ahead of it.
