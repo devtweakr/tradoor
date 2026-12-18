@@ -22,7 +22,7 @@ fn valid_kind(kind: &str) -> bool {
 
 fn account(state: &AppState, headers: &HeaderMap) -> ApiResult<String> {
     let owner = owner(headers)?;
-    if state.sessions.is_account(&owner) {
+    if state.desktop_mode || state.sessions.is_account(&owner) {
         Ok(owner)
     } else {
         Err(ApiError::forbidden("sign in with Telegram to keep favourites on every device"))

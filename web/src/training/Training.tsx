@@ -16,6 +16,7 @@ import { setTrainingOpen, TRAINING_CHART } from '../app/ui';
 import { AccountCard } from '../components/Account';
 import { lastPrice } from '../engine/client';
 import { api, errorText, type AccountStatus } from '../lib/api';
+import { isDesktopMode } from '../lib/desktop-mode';
 import { Icon } from '../lib/icons';
 import { readJson, readPref, writePref } from '../lib/prefs';
 import { toast } from '../lib/toasts';
@@ -127,7 +128,7 @@ function startDom(market: string): DomPanelState {
  */
 export function Training(props: { chart: typeof ChartPanel }) {
   const [account, setAccount] = createSignal<AccountStatus | null>(null);
-  const signedIn = () => !!account()?.account;
+  const signedIn = () => isDesktopMode() || !!account()?.account;
   const [state, setState] = createSignal<State | null>(null);
   const [history, setHistory] = createSignal<History | null>(null);
   const [error, setError] = createSignal<string | null>(null);

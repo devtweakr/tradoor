@@ -201,22 +201,40 @@ pub async fn status(State(state): State<AppState>, headers: HeaderMap) -> ApiRes
         Some(key) => client.query_opt("SELECT provider FROM account_session WHERE token_hash = $1", &[&key]).await?.map(|r| r.get(0)),
         None => None,
     };
-    Ok(Json(json!({
-        "telegram": state.telegram.is_some(),
-        "bot": state.telegram.as_ref().and_then(|t| t.bot()),
-        "discord": state.discord.is_some(),
-        // Local mode: the server's own account, and whether other devices need its password.
-        "local": state.local.as_ref().map(|l| json!({ "password": l.has_password() })),
-        // The order system is the admin's alone for now: the page shows it only then.
-        "trader": account.is_some() && crate::presence::is_admin(&state, username.as_deref(), via.as_deref()),
-        "account": account.map(|r| json!({
+    // In desktop mode, every browser id is its own account — no sign-in needed.
+    let account_obj: Option<Value> = if state.desktop_mode {
+        let since = account.map(|r| r.get::<_, i64>(2)).unwrap_or_else(tradoor_store::now_ms);
+        Some(json!({
+            "name": Some(owner.clone()),
+            "since": since,
+            "devices": 1,
+            "username": Option::<String>::None,
+            "via": Some("desktop"),
+            "keys": Vec::<Value>::new(),
+        }))
+    } else if let Some(r) = account {
+        Some(json!({
             "name": r.get::<_, Option<String>>(1),
             "since": r.get::<_, i64>(2),
             "devices": state.sessions.count(&owner),
             "username": username,
             "via": via,
             "keys": keys.iter().map(|k| json!({ "provider": k.get::<_, String>(0), "name": k.get::<_, Option<String>>(1), "since": k.get::<_, i64>(2) })).collect::<Vec<_>>(),
-        })),
+        }))
+    } else {
+        None
+    };
+    Ok(Json(json!({
+        "telegram": state.telegram.is_some(),
+        "bot": state.telegram.as_ref().and_then(|t| t.bot()),
+        "discord": state.discord.is_some(),
+        // Local mode: the server's own account, and whether other devices need its password.
+        "local": state.local.as_ref().map(|l| json!({ "password": l.has_password() })),
+        // Desktop mode: per-browser accounts, no sign-in needed.
+        "desktop": state.desktop_mode.then(|| json!({ "enabled": true })),
+        // The order system is the admin's alone for now: the page shows it only then.
+        "trader": account.is_some() && crate::presence::is_admin(&state, username.as_deref(), via.as_deref()),
+        "account": account_obj,
     })))
 }
 

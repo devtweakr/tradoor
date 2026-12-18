@@ -12,6 +12,7 @@ import { setOverlay } from '../app/ui';
 import { api, errorText } from '../lib/api';
 import { Icon } from '../lib/icons';
 import { session } from '../lib/owner';
+import { isDesktopMode } from '../lib/desktop-mode';
 import { formatDateTime } from '../lib/timezone';
 import { tradingOpen } from '../trade/present';
 import { toast } from '../lib/toasts';
@@ -32,7 +33,7 @@ function take(next: WorkspaceDoc): void {
 const slug = (name: string): string => name.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, '') || 'layout';
 
 export function LayoutsMenu(props: { onClose?(): void; inSettings?: boolean }) {
-  const signedIn = () => session() !== null;
+  const signedIn = () => session() !== null || isDesktopMode();
   const [saved, { refetch }] = createResource(signedIn, () => api.layouts());
   const done = () => props.onClose?.();
 

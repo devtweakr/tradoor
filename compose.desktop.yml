@@ -1,0 +1,30 @@
+# tradoor in desktop mode: zero-config, per-browser accounts, no password
+# Ports 5438/5439/5173 avoid upstream's 8080/5432 collisions
+#
+#   cp .env.example .env        # set POSTGRES_PASSWORD
+#   docker compose -f compose.desktop.yml up -d
+#   ./run.sh
+#
+# then open http://127.0.0.1:5173 — no sign-in needed.
+name: tradoor-desktop
+
+services:
+  postgres:
+    image: postgres:18-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_USER: ${POSTGRES_USER:-tradoor}
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?set POSTGRES_PASSWORD in .env}
+      POSTGRES_DB: ${POSTGRES_DB:-tradoor}
+    volumes:
+      - pgdata:/var/lib/postgresql
+    ports:
+      - "127.0.0.1:5438:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U $${POSTGRES_USER} -d $${POSTGRES_DB}"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+volumes:
+  pgdata:

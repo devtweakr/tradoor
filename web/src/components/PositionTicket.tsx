@@ -10,6 +10,7 @@
 import { createMemo, createSignal, For, Index, type JSX, onMount, Show } from 'solid-js';
 import type { DrawingPoint } from '../engine/protocol';
 import { api } from '../lib/api';
+import { isDesktopMode } from '../lib/desktop-mode';
 import type { Style } from '../lib/drawing-style';
 import { Icon } from '../lib/icons';
 import { cents, coinsFor, figures, figuresOf, fits, fullEntry, lossPerCoin, marginFor, MAX_LEGS, parseLegs, serializeLegs, type DrawnLeg } from '../journal/legs';
@@ -110,14 +111,14 @@ export function PositionTicket(props: {
     void api
       .account()
       .then(async (a) => {
-        setSignedIn(!!a.account);
-        if (!a.account) return;
+        setSignedIn(isDesktopMode() || !!a.account);
+        if (!a.account && !isDesktopMode()) return;
         const t = mine(await journalApi.trades());
         setTrade(t);
         setStrategy(t?.strategy ?? '');
         setNotes(t?.notes ?? '');
       })
-      .catch(() => setSignedIn(false));
+      .catch(() => setSignedIn(isDesktopMode()));
   });
   props.register(async () => {
     if (!signedIn()) return;

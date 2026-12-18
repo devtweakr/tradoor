@@ -15,6 +15,7 @@ import { NumField, Tabs } from '../components/controls';
 import { SymbolSearch } from '../components/SymbolSearch';
 import { api, catalog, errorText, type AccountStatus } from '../lib/api';
 import { readPref, writePref } from '../lib/prefs';
+import { isDesktopMode } from '../lib/desktop-mode';
 import { rememberSize } from '../lib/drawing-options';
 import { defaultStyle } from '../lib/drawing-style';
 import { formatPrice, roughDecimals } from '../lib/format';
@@ -121,7 +122,7 @@ export function Journal() {
   const [adding, setAdding] = createSignal(false);
   const [decimals, setDecimals] = createSignal(new Map<string, number>());
   const [account, setAccount] = createSignal<AccountStatus | null>(null);
-  const signedIn = () => !!account()?.account;
+  const signedIn = () => isDesktopMode() || !!account()?.account;
 
   const load = async () => {
     if (!signedIn()) return;

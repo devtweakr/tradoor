@@ -13,22 +13,24 @@
  */
 import { createSignal } from 'solid-js';
 import { api } from '../lib/api';
+import { isDesktopMode } from '../lib/desktop-mode';
 import { session } from '../lib/owner';
 import { readJson, writePref } from '../lib/prefs';
 import type { PanelType } from '../workspace/model';
 
 const OPEN_KEY = 'tradingOpen';
-const [tradingOpen, setTradingOpen] = createSignal(import.meta.env.DEV || (!!session() && readJson(OPEN_KEY) === true));
+const [serverOpen, setServerOpen] = createSignal(import.meta.env.DEV || (!!session() && readJson(OPEN_KEY) === true));
 if (!import.meta.env.DEV && session()) {
   api.account().then(
     (s) => {
-      setTradingOpen(s.trader === true);
+      setServerOpen(s.trader === true);
       writePref(OPEN_KEY, JSON.stringify(s.trader === true));
     },
     () => {},
   );
 }
-export { tradingOpen };
+/** Desktop mode (fork): every browser may trade — there is no sign-in to ask for. */
+export const tradingOpen = (): boolean => serverOpen() || isDesktopMode();
 
 /** The order system's own panels. */
 export const isTradingPanel = (type: PanelType): boolean => type === 'trade' || type === 'positions';

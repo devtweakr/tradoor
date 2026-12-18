@@ -11,6 +11,7 @@
  */
 import { chartPrefs, setChartPrefs, setOverlay, setSettingsSection } from '../app/ui';
 import { session } from '../lib/owner';
+import { isDesktopMode } from '../lib/desktop-mode';
 import { useDismiss } from '../lib/dismiss';
 import { EXCHANGES, ExchangeLogo } from '../lib/exchanges';
 import { Icon } from '../lib/icons';
@@ -75,9 +76,9 @@ export default function TradePanel(props: { panel: TradePanelState }) {
           when={account()}
           fallback={
             <div class="om-start">
-              <p>{session() || import.meta.env.DEV ? tl('No trading account in this browser yet.') : tl('Sign in with Telegram to add a trading account.')}</p>
-              <button class="dbtn primary" onClick={() => manageAccounts(!(session() || import.meta.env.DEV), true)}>
-                {session() || import.meta.env.DEV ? tl('Add an account') : tl('Sign in')}
+              <p>{session() || import.meta.env.DEV || isDesktopMode() ? tl('No trading account in this browser yet.') : tl('Sign in with Telegram to add a trading account.')}</p>
+              <button class="dbtn primary" onClick={() => manageAccounts(!(session() || import.meta.env.DEV || isDesktopMode()), true)}>
+                {session() || import.meta.env.DEV || isDesktopMode() ? tl('Add an account') : tl('Sign in')}
               </button>
               {/* While there is nothing to trade with, what each order type does, one after another. */}
               <GuideCarousel />
@@ -154,7 +155,7 @@ function AccountSwitcher(props: { value: AccountRef | undefined; onPick(id: stri
                 )}
               </For>
               <hr />
-              <button onClick={() => (setOpen(null), manageAccounts(!(session() || import.meta.env.DEV), true))}>+ {tl('Add account')}</button>
+              <button onClick={() => (setOpen(null), manageAccounts(!(session() || import.meta.env.DEV || isDesktopMode()), true))}>+ {tl('Add account')}</button>
               <button onClick={() => (setOpen(null), manageAccounts())}>{tl('Manage accounts…')}</button>
             </div>
           </Portal>
